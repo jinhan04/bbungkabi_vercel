@@ -31,7 +31,7 @@ export function BbungFx({ fx, bonus }: { fx: BbungFxData | null; bonus: number }
           key={fx.id}
           className="fixed inset-0 z-40 flex flex-col items-center justify-center pointer-events-none overflow-hidden"
           initial={{ opacity: 1 }}
-          exit={{ opacity: 0, transition: { duration: 0.25 } }}
+          exit={{ opacity: 0, transition: { duration: 0.15 } }}
           aria-live="assertive"
         >
           {/* 빨간 번쩍 */}
@@ -46,7 +46,7 @@ export function BbungFx({ fx, bonus }: { fx: BbungFxData | null; bonus: number }
             className="absolute w-[160vmax] h-[160vmax] bg-[repeating-conic-gradient(rgba(255,213,74,.35)_0deg_6deg,transparent_6deg_18deg)]"
             initial={{ scale: 0.2, rotate: 0, opacity: 0 }}
             animate={{ scale: 1, rotate: 25, opacity: 1 }}
-            transition={{ duration: 1.6, ease: "easeOut" }}
+            transition={{ duration: 1.0, ease: "easeOut" }}
           />
 
           {/* 도장 "뻥!" */}
@@ -54,7 +54,7 @@ export function BbungFx({ fx, bonus }: { fx: BbungFxData | null; bonus: number }
             className="relative"
             initial={{ scale: 4, rotate: -25, opacity: 0 }}
             animate={{ scale: [4, 0.9, 1.08, 1], rotate: [-25, -8, -12, -10], opacity: 1 }}
-            transition={{ duration: 0.45, times: [0, 0.6, 0.8, 1] }}
+            transition={{ duration: 0.3, times: [0, 0.6, 0.8, 1] }}
           >
             <span className="block text-[7.5rem] leading-none font-black text-bbung [-webkit-text-stroke:5px_#fff] [paint-order:stroke_fill] drop-shadow-[0_8px_0_rgba(0,0,0,.35)]">
               뻥!
@@ -66,7 +66,7 @@ export function BbungFx({ fx, bonus }: { fx: BbungFxData | null; bonus: number }
             className="relative mt-3 rounded-full bg-black/60 px-4 py-1.5 text-lg font-black text-white"
             initial={{ y: 20, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
-            transition={{ delay: 0.35 }}
+            transition={{ delay: 0.2, duration: 0.2 }}
           >
             {fx.role === "me" ? "내가" : fx.bbunger} 👉 {fx.role === "victim" ? "내 카드" : `${fx.inducer}`}
           </motion.p>
@@ -76,7 +76,7 @@ export function BbungFx({ fx, bonus }: { fx: BbungFxData | null; bonus: number }
             className="relative mt-4 max-w-[85vw]"
             initial={{ scale: 0, rotate: 8 }}
             animate={{ scale: 1, rotate: [8, -4, 3, 0] }}
-            transition={{ delay: 0.5, type: "spring", damping: 10, stiffness: 260 }}
+            transition={{ delay: 0.3, type: "spring", damping: 12, stiffness: 320 }}
           >
             <div className="rounded-3xl bg-white px-5 py-3 text-center text-xl font-black text-ink shadow-2xl">{fx.line}</div>
             <div className="absolute -top-2 left-1/2 -ml-2 h-4 w-4 rotate-45 bg-white" />
@@ -87,7 +87,7 @@ export function BbungFx({ fx, bonus }: { fx: BbungFxData | null; bonus: number }
             className="relative mt-5 text-4xl font-black text-gold-light [text-shadow:0_3px_0_#b45309]"
             initial={{ y: 30, opacity: 0, scale: 0.6 }}
             animate={{ y: [30, 0, -40], opacity: [0, 1, 0], scale: [0.6, 1.2, 1] }}
-            transition={{ delay: 0.75, duration: 1.3, times: [0, 0.3, 1] }}
+            transition={{ delay: 0.4, duration: 0.8, times: [0, 0.3, 1] }}
           >
             {fx.role === "victim" ? "나" : fx.inducer} +{bonus} 😜
           </motion.div>

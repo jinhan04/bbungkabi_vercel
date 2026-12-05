@@ -65,11 +65,11 @@ export function Table({ view }: { view: RoomView }) {
               const id = Date.now();
               setBbungFx({ id, role, bbunger: name(e.player), inducer: name(e.inducer), line: pickLine(role, name(e.player), name(e.inducer)) });
               setSeatFx({ id, bbunger: e.player, inducer: e.inducer });
-              setTimeout(() => setBbungFx((f) => (f?.id === id ? null : f)), 2200);
-              setTimeout(() => setSeatFx((f) => (f?.id === id ? null : f)), 3500);
+              setTimeout(() => setBbungFx((f) => (f?.id === id ? null : f)), 1300);
+              setTimeout(() => setSeatFx((f) => (f?.id === id ? null : f)), 2500);
               // 화면 흔들기 (당한 사람은 더 세게)
               const amp = role === "victim" ? 14 : 8;
-              void shake.start({ x: [0, -amp, amp, -amp * 0.7, amp * 0.7, -amp * 0.3, 0], transition: { duration: 0.45 } });
+              void shake.start({ x: [0, -amp, amp, -amp * 0.7, amp * 0.7, -amp * 0.3, 0], transition: { duration: 0.35 } });
               if (role !== "watch") navigator.vibrate?.(role === "victim" ? [120, 60, 200] : [60, 40, 60]);
             }
             break;

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useAnimationControls } from "framer-motion";
+import { BbungFx, BbungFxData, pickLine } from "./BbungFx";
 import clsx from "clsx";
 import type { GameEvent, MemberView, RoomView } from "@shared/protocol";
 import { valueOf } from "@shared/engine/cards";
@@ -22,7 +23,9 @@ export function Table({ view }: { view: RoomView }) {
   const me = view.me;
   const [selected, setSelected] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
-  const [bbungFx, setBbungFx] = useState<string | null>(null);
+  const [bbungFx, setBbungFx] = useState<BbungFxData | null>(null);
+  const [seatFx, setSeatFx] = useState<{ id: number; bbunger: string; inducer: string } | null>(null);
+  const shake = useAnimationControls();
   const [chatOpen, setChatOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [rules, setRules] = useState(false);
@@ -57,9 +60,18 @@ export function Table({ view }: { view: RoomView }) {
             break;
           case "bbung":
             playSound("bbung.wav");
-            setBbungFx(name(e.player));
-            setTimeout(() => setBbungFx(null), 1100);
-            toast(`${name(e.player)} 뻥! → ${name(e.inducer)} +30점`, "hot");
+            {
+              const role = e.player === me ? "me" : e.inducer === me ? "victim" : "watch";
+              const id = Date.now();
+              setBbungFx({ id, role, bbunger: name(e.player), inducer: name(e.inducer), line: pickLine(role, name(e.player), name(e.inducer)) });
+              setSeatFx({ id, bbunger: e.player, inducer: e.inducer });
+              setTimeout(() => setBbungFx((f) => (f?.id === id ? null : f)), 2200);
+              setTimeout(() => setSeatFx((f) => (f?.id === id ? null : f)), 3500);
+              // 화면 흔들기 (당한 사람은 더 세게)
+              const amp = role === "victim" ? 14 : 8;
+              void shake.start({ x: [0, -amp, amp, -amp * 0.7, amp * 0.7, -amp * 0.3, 0], transition: { duration: 0.45 } });
+              if (role !== "watch") navigator.vibrate?.(role === "victim" ? [120, 60, 200] : [60, 40, 60]);
+            }
             break;
           case "bagaji":
             playSound("bagaji.wav");
@@ -74,7 +86,7 @@ export function Table({ view }: { view: RoomView }) {
             break;
         }
       }),
-    [onGameEvent, name, toast, g.rounds],
+    [onGameEvent, name, toast, g.rounds, me, shake],
   );
 
   // 남은 시간
@@ -119,7 +131,7 @@ export function Table({ view }: { view: RoomView }) {
   const actionCount = [g.can.draw, g.can.stop, g.can.discard, g.can.jokbo, g.can.three].filter(Boolean).length;
 
   return (
-    <main className="h-dvh flex flex-col bg-felt-dark text-white overflow-hidden">
+    <motion.main animate={shake} className="h-dvh flex flex-col bg-felt-dark text-white overflow-hidden">
       <RulesModal open={rules} onClose={() => setRules(false)} />
 
       {/* 상단 바 */}
@@ -142,7 +154,7 @@ export function Table({ view }: { view: RoomView }) {
       <section className="shrink-0 px-2 pt-2">
         <div className="flex gap-1.5 overflow-x-auto no-scrollbar [&>*:first-child]:ml-auto [&>*:last-child]:mr-auto">
           {others.map((m) => (
-            <Seat key={m.id} m={m} view={view} remainMs={remainMs} />
+            <Seat key={m.id} m={m} view={view} remainMs={remainMs} fx={seatFx?.bbunger === m.id ? "bbung" : seatFx?.inducer === m.id ? "victim" : null} />
           ))}
         </div>
       </section>
@@ -201,6 +213,7 @@ export function Table({ view }: { view: RoomView }) {
             <p className={clsx("font-black truncate", myTurnToAct ? "text-gold-light" : "text-white/85")}>{statusText}</p>
             <p className="text-xs text-white/60">
               {meMember?.nickname} · 총점 <b className="text-white tabular-nums">{g.totals[me] ?? 0}</b>
+              {seatFx?.inducer === me && <span className="ml-1.5 rounded-full bg-bbung px-1.5 font-black text-white animate-bounce inline-block">+30 🤪</span>}
             </p>
           </div>
           {myTurnToAct && remainSec !== null && (
@@ -289,19 +302,7 @@ export function Table({ view }: { view: RoomView }) {
       </section>
 
       {/* 뻥 효과 */}
-      <AnimatePresence>
-        {bbungFx && (
-          <motion.div
-            className="fixed inset-0 z-40 flex flex-col items-center justify-center pointer-events-none bg-black/30"
-            initial={{ opacity: 0, scale: 1.6 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0 }}
-          >
-            <span className="text-8xl font-black text-bbung [text-shadow:0_4px_0_#fff,0_0_30px_rgba(0,0,0,.4)]">뻥!</span>
-            <span className="mt-2 text-2xl font-black">{bbungFx}</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <BbungFx fx={bbungFx} bonus={30} />
 
       {/* 라운드 배너 */}
       <AnimatePresence>
@@ -347,12 +348,12 @@ export function Table({ view }: { view: RoomView }) {
           </Button>
         </div>
       </Modal>
-    </main>
+    </motion.main>
   );
 }
 
 /** 상대방 자리: 아바타(차례면 시간 원), 이름, 카드 수, 총점 */
-function Seat({ m, view, remainMs }: { m: MemberView; view: RoomView; remainMs: number | null }) {
+function Seat({ m, view, remainMs, fx }: { m: MemberView; view: RoomView; remainMs: number | null; fx: "bbung" | "victim" | null }) {
   const g = view.game!;
   const acting = g.actor === m.id;
   const total = view.settings.turnSeconds * 1000;
@@ -364,6 +365,7 @@ function Seat({ m, view, remainMs }: { m: MemberView; view: RoomView; remainMs: 
       className={clsx(
         "w-[4.6rem] shrink-0 rounded-2xl px-1 pt-2 pb-1.5 text-center transition",
         acting ? "bg-gold/20 ring-2 ring-gold" : "bg-black/20",
+        fx === "victim" && "!bg-bbung/30 ring-2 ring-bbung",
       )}
     >
       <div className="relative mx-auto w-12 h-12 flex items-center justify-center">
@@ -374,6 +376,24 @@ function Seat({ m, view, remainMs }: { m: MemberView; view: RoomView; remainMs: 
           </svg>
         )}
         <Avatar emoji={m.emoji} size="sm" dim={!m.connected} />
+        {fx === "bbung" && (
+          <motion.span
+            initial={{ scale: 0, rotate: -30 }}
+            animate={{ scale: 1, rotate: -12 }}
+            className="absolute -top-2 -right-3 rounded-lg bg-bbung px-1.5 py-0.5 text-xs font-black shadow"
+          >
+            뻥 😝
+          </motion.span>
+        )}
+        {fx === "victim" && (
+          <motion.span
+            initial={{ y: 0, opacity: 0 }}
+            animate={{ y: [-2, -14, -10], opacity: 1 }}
+            className="absolute -top-3 -right-3 rounded-lg bg-gold px-1.5 py-0.5 text-xs font-black text-amber-950 shadow"
+          >
+            +30 🤪
+          </motion.span>
+        )}
         {!m.isBot && !m.connected && (
           <span className="absolute -bottom-1 -right-1 rounded-full bg-gray-700 p-0.5" title="연결 끊김 · 봇이 대신 플레이">
             <Bot size={12} aria-label="봇이 대신 플레이" />

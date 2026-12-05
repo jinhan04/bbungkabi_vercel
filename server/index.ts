@@ -4,6 +4,7 @@ import { createServer } from "http";
 import { Server, Socket } from "socket.io";
 import { Room } from "./room";
 import { issueToken, verifyToken } from "./auth";
+import { kakaoLogin } from "./kakao";
 import type { ClientToServer, ServerToClient } from "../shared/protocol";
 import { LIMITS } from "../shared/protocol";
 
@@ -17,23 +18,60 @@ import { LIMITS } from "../shared/protocol";
 
 const PORT = Number(process.env.PORT) || 4000;
 const ORIGINS = (process.env.ALLOWED_ORIGINS ||
-  "http://localhost:3000,https://bbungkabe.com,https://www.bbungkabe.com,https://bbungkabe.vercel.app")
+  "http://localhost:3000,https://bbungkabi-vercel.vercel.app,https://bbungkabi-vercel-*.vercel.app")
   .split(",")
   .map((s) => s.trim())
   .filter(Boolean);
+
+/** 허용 주소 확인. "https://bbungkabi-vercel-*.vercel.app" 처럼 * 를 쓰면 Vercel 미리보기 주소도 허용 */
+function originAllowed(origin: string | undefined): boolean {
+  if (!origin) return false;
+  return ORIGINS.some((o) =>
+    o.includes("*") ? new RegExp("^" + o.split("*").map((x) => x.replace(/[.?+^$|()[\]{}\\]/g, "\\$&")).join("[a-z0-9-]+") + "$").test(origin) : o === origin,
+  );
+}
 
 // 어떤 오류가 나도 서버 전체가 꺼지지 않게 기록만 합니다.
 process.on("uncaughtException", (e) => console.error("[uncaughtException]", e));
 process.on("unhandledRejection", (e) => console.error("[unhandledRejection]", e));
 
 const app = express();
+// 화면(다른 주소)에서 HTTP로 부르는 주소들도 허용
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (originAllowed(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin!);
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+  }
+  if (req.method === "OPTIONS") return void res.sendStatus(204);
+  next();
+});
+app.use(express.json({ limit: "4kb" }));
+
 app.get("/health", (_req, res) => {
   res.json({ ok: true, rooms: rooms.size });
 });
 
+// 카카오 로그인: 화면이 받은 인가 코드를 넘기면, 카카오에 확인하고 우리 토큰을 돌려줌
+app.post("/auth/kakao", async (req, res) => {
+  try {
+    const { code, redirectUri } = req.body ?? {};
+    const okUri = typeof redirectUri === "string" && redirectUri.endsWith("/auth/kakao") && originAllowed(redirectUri.slice(0, -"/auth/kakao".length));
+    if (typeof code !== "string" || !okUri) {
+      return void res.status(400).json({ ok: false, error: "잘못된 요청입니다." });
+    }
+    const kakaoId = await kakaoLogin(code, redirectUri);
+    res.json({ ok: true, token: issueToken(`kakao:${kakaoId}`) });
+  } catch (e) {
+    console.error("[auth/kakao]", e);
+    res.status(400).json({ ok: false, error: "카카오 로그인에 실패했습니다. 다시 시도해 주세요." });
+  }
+});
+
 const httpServer = createServer(app);
 const io = new Server<ClientToServer, ServerToClient>(httpServer, {
-  cors: { origin: ORIGINS, credentials: true },
+  cors: { origin: (origin, cb) => cb(null, originAllowed(origin)), credentials: true },
   maxHttpBufferSize: 16 * 1024, // 큰 메시지 차단
 });
 

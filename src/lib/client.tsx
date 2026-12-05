@@ -1,0 +1,202 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from "react";
+import { io, Socket } from "socket.io-client";
+import type { ChatMessage, ClientToServer, GameEvent, RoomView, ServerToClient } from "@shared/protocol";
+import { playSound } from "./sound";
+
+/**
+ * 게임 서버와의 연결을 한곳에서 관리합니다.
+ * 화면은 useClient()로 서버가 보내준 상태(view)를 읽고, send()로 행동을 보냅니다.
+ */
+
+export const SERVER_URL = process.env.NEXT_PUBLIC_SERVER_URL || "http://localhost:4000";
+
+type Status = "idle" | "connecting" | "waking" | "online";
+export type Profile = { nickname: string; emoji: string };
+type Reply = { ok: boolean; error?: string; [k: string]: unknown };
+export type Toast = { id: number; text: string; tone: "info" | "error" | "hot" };
+
+type ClientState = {
+  status: Status;
+  /** 카카오로 로그인했는지 (브라우저에 카카오 토큰이 있는지) */
+  isKakao: boolean;
+  profile: Profile | null;
+  saveProfile: (p: Profile) => void;
+  logout: () => void;
+  userId: string | null;
+  view: RoomView | null;
+  /** 서버 시계 - 내 시계 (ms) */
+  clockOffset: number;
+  chat: ChatMessage[];
+  send: (event: keyof ClientToServer, payload?: object) => Promise<Reply>;
+  onGameEvent: (fn: (e: GameEvent) => void) => () => void;
+  toasts: Toast[];
+  toast: (text: string, tone?: Toast["tone"]) => void;
+  soundOn: boolean;
+  setSoundOn: (on: boolean) => void;
+};
+
+const Ctx = createContext<ClientState | null>(null);
+
+export function useClient() {
+  const c = useContext(Ctx);
+  if (!c) throw new Error("ClientProvider 안에서만 쓸 수 있습니다.");
+  return c;
+}
+
+export const TOKEN_KEY = "bbk.token";
+const LS = { token: TOKEN_KEY, profile: "bbk.profile", sound: "bbk.sound" };
+
+export function ClientProvider({ children }: { children: ReactNode }) {
+  const [status, setStatus] = useState<Status>("idle");
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [view, setView] = useState<RoomView | null>(null);
+  const [clockOffset, setClockOffset] = useState(0);
+  const [chat, setChat] = useState<ChatMessage[]>([]);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [soundOn, setSoundOnState] = useState(true);
+  const [isKakao, setIsKakao] = useState(false);
+  const socketRef = useRef<Socket<ServerToClient, ClientToServer> | null>(null);
+  const listeners = useRef(new Set<(e: GameEvent) => void>());
+
+  const toast = useCallback((text: string, tone: Toast["tone"] = "info") => {
+    const id = Date.now() + Math.random();
+    setToasts((t) => [...t.slice(-3), { id, text, tone }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 2200);
+  }, []);
+
+  // 저장된 프로필/설정 불러오기
+  useEffect(() => {
+    try {
+      const p = localStorage.getItem(LS.profile);
+      if (p) setProfile(JSON.parse(p));
+      setSoundOnState(localStorage.getItem(LS.sound) !== "off");
+      setIsKakao(tokenIsKakao(localStorage.getItem(LS.token)));
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    (globalThis as { __bbkSound?: boolean }).__bbkSound = soundOn;
+  }, [soundOn]);
+
+  // 프로필이 있으면 서버에 연결
+  useEffect(() => {
+    if (!profile) return;
+    setStatus("connecting");
+    // 무료 서버는 잠들어 있을 수 있어서, 3초 안에 연결이 안 되면 "깨우는 중" 안내
+    const wakeTimer = setTimeout(() => setStatus((s) => (s === "connecting" ? "waking" : s)), 3000);
+    fetch(`${SERVER_URL}/health`).catch(() => {});
+
+    const socket: Socket<ServerToClient, ClientToServer> = io(SERVER_URL, {
+      transports: ["websocket"],
+      reconnectionDelayMax: 4000,
+    });
+    socketRef.current = socket;
+
+    socket.on("connect", () => {
+      socket.emit(
+        "session:hello",
+        { token: localStorage.getItem(LS.token) ?? undefined, nickname: profile.nickname, emoji: profile.emoji },
+        (r) => {
+          if (!r.ok) return toast(r.error, "error");
+          localStorage.setItem(LS.token, r.token);
+          setUserId(r.userId);
+          setIsKakao(r.userId.startsWith("kakao:"));
+          if (!r.roomCode) setView(null);
+          setStatus("online");
+        },
+      );
+    });
+    socket.on("disconnect", () => setStatus("connecting"));
+    socket.on("room:state", (v) => {
+      setClockOffset(v.serverNow - Date.now());
+      setView(v);
+    });
+    socket.on("chat:message", (m) => {
+      setChat((c) => [...c.slice(-80), m]);
+      if (!m.system) playSound("chat.mp3");
+    });
+    socket.on("game:event", (e) => listeners.current.forEach((fn) => fn(e)));
+
+    return () => {
+      clearTimeout(wakeTimer);
+      socket.removeAllListeners();
+      socket.disconnect();
+      socketRef.current = null;
+    };
+  }, [profile, toast]);
+
+  const send = useCallback(
+    (event: keyof ClientToServer, payload: object = {}) =>
+      new Promise<Reply>((resolve) => {
+        const s = socketRef.current;
+        if (!s?.connected) {
+          toast("서버에 연결 중입니다. 잠시만 기다려 주세요.", "error");
+          return resolve({ ok: false, error: "offline" });
+        }
+        (s.emit as (e: string, p: object, ack: (r: Reply) => void) => void)(event, payload, (r) => {
+          if (!r.ok && r.error) toast(r.error, "error");
+          resolve(r);
+        });
+      }),
+    [toast],
+  );
+
+  const saveProfile = useCallback((p: Profile) => {
+    localStorage.setItem(LS.profile, JSON.stringify(p));
+    setProfile(p);
+  }, []);
+
+  const logout = useCallback(() => {
+    socketRef.current?.emit("room:leave", {}, () => {});
+    localStorage.removeItem(LS.profile);
+    setProfile(null);
+    setView(null);
+    setChat([]);
+    setStatus("idle");
+  }, []);
+
+  const setSoundOn = useCallback((on: boolean) => {
+    localStorage.setItem(LS.sound, on ? "on" : "off");
+    setSoundOnState(on);
+  }, []);
+
+  const onGameEvent = useCallback((fn: (e: GameEvent) => void) => {
+    listeners.current.add(fn);
+    return () => {
+      listeners.current.delete(fn);
+    };
+  }, []);
+
+  // 방에서 나가면 채팅 비우기
+  const code = view?.code;
+  useEffect(() => setChat([]), [code]);
+
+  return (
+    <Ctx.Provider
+      value={{
+        status, isKakao, profile, saveProfile, logout, userId, view, clockOffset, chat, send,
+        onGameEvent, toasts, toast, soundOn, setSoundOn,
+      }}
+    >
+      {children}
+    </Ctx.Provider>
+  );
+}
+
+function tokenIsKakao(token: string | null): boolean {
+  try {
+    const payload = JSON.parse(atob(token!.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return String(payload.sub).startsWith("kakao:");
+  } catch {
+    return false;
+  }
+}
+
+/** 이름 찾기 도우미 */
+export function useNames() {
+  const { view } = useClient();
+  return (id: string) => view?.members.find((m) => m.id === id)?.nickname ?? "?";
+}

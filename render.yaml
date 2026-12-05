@@ -14,7 +14,7 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: ALLOWED_ORIGINS
-        value: https://bbungkabe.com,https://www.bbungkabe.com,https://bbungkabe.vercel.app,http://localhost:3000
+        value: https://bbungkabi-vercel.vercel.app,https://bbungkabi-vercel-*.vercel.app,http://localhost:3000
       - key: KAKAO_REST_API_KEY
         sync: false
       - key: KAKAO_CLIENT_SECRET

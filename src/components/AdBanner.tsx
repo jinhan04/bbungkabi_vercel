@@ -7,7 +7,7 @@ export function AdBanner() {
   const [open, setOpen] = useState(true);
   return (
     <div className="w-full flex flex-col items-center">
-      <button onClick={() => setOpen(!open)} className="text-[11px] font-bold text-gray-400 mb-1">
+      <button onClick={() => setOpen(!open)} className="min-h-11 px-3 text-xs font-bold text-ink/40">
         {open ? "광고 닫기 ▼" : "광고 보기 ▲"}
       </button>
       {open && (
@@ -20,7 +20,7 @@ export function AdBanner() {
               className="w-full max-w-[728px] h-auto rounded-md"
             />
           </a>
-          <p className="mt-1 text-[10px] text-gray-400 text-center">
+          <p className="mt-1 text-xs text-ink/40 text-center">
             이 서비스는 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.
           </p>
         </>

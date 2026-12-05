@@ -23,11 +23,11 @@ export default function KakaoCallback() {
   }, []);
 
   return (
-    <main className="min-h-dvh flex flex-col items-center justify-center bg-cream text-gray-800 p-6 text-center">
+    <main className="min-h-dvh flex flex-col items-center justify-center bg-cream text-ink p-6 text-center">
       {error ? (
         <>
           <p className="text-xl font-black">😢 {error}</p>
-          <a href="/" className="mt-4 font-bold text-orange-600 underline">
+          <a href="/" className="mt-4 font-bold text-felt underline">
             처음으로
           </a>
         </>

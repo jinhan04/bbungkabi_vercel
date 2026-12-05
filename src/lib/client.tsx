@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from "react";
 import { io, Socket } from "socket.io-client";
+import { MotionConfig } from "framer-motion";
 import type { ChatMessage, ClientToServer, GameEvent, RoomView, ServerToClient } from "@shared/protocol";
 import { playSound } from "./sound";
 
@@ -181,7 +182,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
         onGameEvent, toasts, toast, soundOn, setSoundOn,
       }}
     >
-      {children}
+      <MotionConfig reducedMotion="user">{children}</MotionConfig>
     </Ctx.Provider>
   );
 }

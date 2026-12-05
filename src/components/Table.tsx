@@ -8,7 +8,8 @@ import { valueOf } from "@shared/engine/cards";
 import { useClient, useNames } from "@/lib/client";
 import { playSound } from "@/lib/sound";
 import { CardBack, PlayingCard } from "./PlayingCard";
-import { Avatar, Button, Modal } from "./ui";
+import { Avatar, Button, IconButton, Modal } from "./ui";
+import { BookOpen, Bot, Flag, Hand, Layers, LogOut, Menu, MessageCircle, Send, Sparkles, Target, Timer, Volume2, VolumeX, Zap } from "lucide-react";
 import { Chat } from "./Chat";
 import { RulesModal } from "./Rules";
 import { RoundResult } from "./Results";
@@ -65,7 +66,7 @@ export function Table({ view }: { view: RoomView }) {
             toast(`${name(e.player)} 바가지! 그 숫자 조심!`, "hot");
             break;
           case "timeout":
-            toast(`⏰ ${name(e.player)} 시간 초과${e.penalty ? ` (어벙 +${e.penalty})` : ""}`);
+            toast(`${name(e.player)} 시간 초과${e.penalty ? ` (어벙 +${e.penalty})` : ""}`);
             break;
           case "roundEnded":
             if (e.result.reason === "stop") playSound("stop.wav");
@@ -106,158 +107,197 @@ export function Table({ view }: { view: RoomView }) {
   };
 
   const last = g.pile[g.pile.length - 1];
-  const prev = g.pile.slice(-5, -1);
+  const prev = g.pile.slice(-6, -1);
 
   const statusText = (() => {
     if (g.phase === "roundOver" || g.phase === "gameOver") return "라운드 종료";
     if (g.phase === "bbungExtra") return g.actor === me ? "뻥 성공! 1장 더 내세요" : `${name(g.actor!)} 뻥! 1장 더 내는 중`;
-    if (g.actor === me) return g.phase === "draw" ? "내 차례! 뽑거나 스탑" : "낼 카드를 골라요 (두 번 누르면 바로 내기)";
+    if (g.actor === me) return g.phase === "draw" ? "내 차례! 뽑거나 스탑" : "낼 카드를 골라요";
     return `${name(g.currentPlayer)} 차례`;
   })();
+
+  const actionCount = [g.can.draw, g.can.stop, g.can.discard, g.can.jokbo, g.can.three].filter(Boolean).length;
 
   return (
     <main className="h-dvh flex flex-col bg-felt-dark text-white overflow-hidden">
       <RulesModal open={rules} onClose={() => setRules(false)} />
 
       {/* 상단 바 */}
-      <header className="flex items-center justify-between px-3 py-2 bg-black/30 text-sm font-bold">
-        <span className="rounded-full bg-white/10 px-3 py-1">
-          🚩 {g.round}/{g.rounds} 라운드
+      <header className="pt-safe px-3 pb-2 flex items-center gap-2 bg-felt-deep/70">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 h-9 text-sm font-black">
+          <Flag size={16} className="text-gold" aria-hidden />
+          {g.round}/{g.rounds} 라운드
+          {view.settings.doubleFinal && g.round === g.rounds && <span className="text-gold">×2</span>}
         </span>
-        <span className="text-white/60">방 {view.code}</span>
-        <div className="flex gap-1">
-          <IconButton onClick={() => setChatOpen(true)} label="채팅" dot={chat.length > seenChat}>
-            💬
-          </IconButton>
-          <IconButton onClick={() => setMenuOpen(true)} label="메뉴">
-            ☰
-          </IconButton>
-        </div>
+        <span className="flex-1 text-center text-sm font-bold text-white/60 tabular-nums">방 {view.code}</span>
+        <IconButton onClick={() => setChatOpen(true)} label="채팅" dot={chat.length > seenChat}>
+          <MessageCircle size={20} />
+        </IconButton>
+        <IconButton onClick={() => setMenuOpen(true)} label="메뉴">
+          <Menu size={20} />
+        </IconButton>
       </header>
 
-      {/* 상대 자리 */}
-      <section className="flex justify-center gap-1.5 px-2 pt-2 flex-wrap">
-        {others.map((m) => (
-          <Seat key={m.id} m={m} view={view} remainMs={remainMs} />
-        ))}
-      </section>
-
-      {/* 테이블 가운데 */}
-      <section className="flex-1 min-h-0 flex items-center justify-center px-4">
-        <div className="relative w-full max-w-sm aspect-[16/9] rounded-[48%] bg-felt border-[10px] border-wood shadow-[inset_0_0_40px_rgba(0,0,0,.45)] flex items-center justify-center gap-6">
-          {/* 덱 */}
-          <button
-            onClick={() => g.can.draw && send("game:draw")}
-            disabled={!g.can.draw}
-            className={clsx("relative", g.can.draw && "animate-pulse")}
-            aria-label="카드 뽑기"
-          >
-            <CardBack size="md" className="absolute -top-1 -left-1 opacity-60" />
-            <CardBack size="md" />
-            <span className="absolute -bottom-6 inset-x-0 text-center text-xs font-bold text-white/80">{g.deckLeft}장</span>
-          </button>
-
-          {/* 낸 카드 */}
-          <div className="relative w-24 h-28 flex items-center justify-center">
-            {prev.slice(-3).map((p, i, arr) => (
-              <div key={`${p.card}-${i}`} className="absolute" style={{ transform: `translateX(${(i - arr.length) * 12}px) rotate(${(i - arr.length) * 8}deg)` }}>
-                <PlayingCard card={p.card} size="md" dim />
-              </div>
-            ))}
-            <AnimatePresence mode="popLayout">
-              {last && (
-                <motion.div key={g.pile.length} initial={{ scale: 1.6, y: -40, opacity: 0 }} animate={{ scale: 1, y: 0, opacity: 1 }} className="relative">
-                  <PlayingCard card={last.card} size="lg" />
-                </motion.div>
-              )}
-            </AnimatePresence>
-            {last && <span className="absolute -bottom-6 inset-x-0 text-center text-xs font-bold text-white/80 truncate">{name(last.by)}</span>}
-          </div>
+      {/* 상대 자리: 한 줄, 많으면 옆으로 넘김 */}
+      <section className="shrink-0 px-2 pt-2">
+        <div className="flex gap-1.5 overflow-x-auto no-scrollbar [&>*:first-child]:ml-auto [&>*:last-child]:mr-auto">
+          {others.map((m) => (
+            <Seat key={m.id} m={m} view={view} remainMs={remainMs} />
+          ))}
         </div>
       </section>
 
-      {/* 상태 */}
-      <p className={clsx("text-center font-black py-2", myTurnToAct ? "text-amber-300 text-lg" : "text-white/80")}>
-        {statusText}
-        {myTurnToAct && remainSec !== null && <span className="ml-2 tabular-nums">{remainSec}초</span>}
-      </p>
+      {/* 테이블 가운데: 남는 공간만 차지 (다른 영역과 겹치지 않음) */}
+      <section className="flex-1 min-h-0 px-3 py-3">
+        <div className="h-full w-full max-w-md mx-auto rounded-[2.5rem] bg-felt border-[6px] border-wood shadow-[inset_0_0_40px_rgba(0,0,0,.45)] flex flex-col items-center justify-center gap-2 px-4 py-3">
+          <div className="flex items-center justify-center gap-6">
+            {/* 덱 */}
+            <button
+              onClick={() => g.can.draw && send("game:draw")}
+              disabled={!g.can.draw}
+              className="flex flex-col items-center gap-1.5"
+              aria-label={`카드 뽑기, 남은 카드 ${g.deckLeft}장`}
+            >
+              <span className={clsx("relative rounded-xl", g.can.draw && "ring-4 ring-gold/80 animate-pulse")}>
+                <CardBack size="lg" className="absolute top-1 left-1 opacity-50" />
+                <CardBack size="lg" className="relative" />
+              </span>
+              <span className="text-xs font-bold text-white/80 tabular-nums">덱 {g.deckLeft}장</span>
+            </button>
 
-      {/* 내 자리 */}
-      <section className="bg-black/25 rounded-t-3xl px-3 pt-3 pb-4">
-        <div className="flex items-center gap-2 mb-2">
-          {meMember && <Avatar emoji={meMember.emoji} size="sm" />}
-          <span className="font-black">{meMember?.nickname}</span>
-          <span className="text-sm text-white/70">총점 {g.totals[me] ?? 0}</span>
-          {myTurnToAct && g.turnEndsAt && (
-            <div className="flex-1 h-2 rounded-full bg-white/10 overflow-hidden ml-2">
-              <div className="h-full bg-amber-400 transition-all" style={{ width: `${((remainMs ?? 0) / (view.settings.turnSeconds * 1000)) * 100}%` }} />
+            {/* 낸 카드 */}
+            <div className="flex flex-col items-center gap-1.5">
+              <div className="w-[4.6rem] h-[6.4rem] rounded-xl border-2 border-dashed border-white/25 flex items-center justify-center">
+                <AnimatePresence mode="popLayout">
+                  {last && (
+                    <motion.div key={g.pile.length} initial={{ scale: 1.4, y: -30, opacity: 0 }} animate={{ scale: 1, y: 0, opacity: 1 }}>
+                      <PlayingCard card={last.card} size="lg" />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+              <span className="text-xs font-bold text-white/80 max-w-[6rem] truncate">{last ? name(last.by) : "아직 없음"}</span>
+            </div>
+          </div>
+
+          {/* 최근에 나온 카드 */}
+          {prev.length > 0 && (
+            <div className="flex items-center gap-1 rounded-full bg-black/20 pl-3 pr-1.5 py-1">
+              <span className="text-xs font-bold text-white/70 mr-1">최근</span>
+              {prev.map((p, i) => (
+                <PlayingCard key={`${p.card}-${i}`} card={p.card} size="xs" />
+              ))}
             </div>
           )}
         </div>
+      </section>
 
-        <div className="flex justify-center gap-1.5 sm:gap-2 flex-wrap min-h-[5.5rem] items-end">
+      {/* 내 자리 */}
+      <section className="shrink-0 bg-felt-deep/80 rounded-t-3xl px-3 pt-3 pb-safe">
+        {/* 상태 + 남은 시간 */}
+        <div className="flex items-center gap-2" aria-live="polite">
+          {meMember && <Avatar emoji={meMember.emoji} size="sm" />}
+          <div className="min-w-0 flex-1">
+            <p className={clsx("font-black truncate", myTurnToAct ? "text-gold-light" : "text-white/85")}>{statusText}</p>
+            <p className="text-xs text-white/60">
+              {meMember?.nickname} · 총점 <b className="text-white tabular-nums">{g.totals[me] ?? 0}</b>
+            </p>
+          </div>
+          {myTurnToAct && remainSec !== null && (
+            <span
+              className={clsx(
+                "inline-flex items-center gap-1 rounded-full px-2.5 h-8 text-sm font-black tabular-nums",
+                remainSec <= 5 ? "bg-bbung text-white" : "bg-gold text-amber-950",
+              )}
+            >
+              <Timer size={14} aria-hidden />
+              {remainSec}초
+            </span>
+          )}
+        </div>
+        <div className="mt-2 h-1.5 rounded-full bg-white/10 overflow-hidden">
+          {myTurnToAct && g.turnEndsAt && (
+            <div
+              className={clsx("h-full transition-[width] duration-200", (remainSec ?? 99) <= 5 ? "bg-bbung" : "bg-gold")}
+              style={{ width: `${Math.min(100, ((remainMs ?? 0) / (view.settings.turnSeconds * 1000)) * 100)}%` }}
+            />
+          )}
+        </div>
+
+        {/* 손패: 위로 올라오는 카드 자리(pt-4)까지 미리 확보 */}
+        <div className="flex justify-center gap-1.5 pt-4 pb-3 min-h-[6.4rem] items-end">
           {hand.map((c) => (
             <PlayingCard key={c} card={c} size="md" selected={selected === c} onClick={g.can.discard ? () => onCardTap(c) : undefined} />
           ))}
         </div>
 
-        {/* 행동 버튼 */}
-        <div className="mt-3 flex gap-2 justify-center flex-wrap">
-          {g.can.draw && (
-            <Button variant="gold" className="flex-1 max-w-[10rem]" onClick={() => send("game:draw")}>
-              🂠 뽑기
-            </Button>
-          )}
-          {g.can.stop && (
-            <Button variant="purple" className="flex-1 max-w-[10rem]" onClick={() => send("game:stop")}>
-              ✋ 스탑
-            </Button>
-          )}
-          {g.can.discard && (
-            <Button className="flex-1 max-w-[10rem]" disabled={!selected} onClick={() => selected && discard(selected)}>
-              🃏 내기
-            </Button>
-          )}
-          {g.can.jokbo && (
-            <Button variant="gold" className="flex-1 max-w-[12rem] animate-bounce" onClick={() => send("game:jokbo")}>
-              ✨ 족보 완성!
-            </Button>
-          )}
-          {g.can.three && (
-            <Button variant="gold" className="flex-1 max-w-[12rem]" onClick={() => send("game:three")}>
-              🎯 3장 종료 선언
-            </Button>
+        {/* 행동 버튼: 뻥 버튼도 여기 안에 (화면 위에 떠서 가리지 않게) */}
+        <div className="space-y-2">
+          <AnimatePresence initial={false}>
+            {g.can.bbung && (
+              <motion.button
+                key="bbung"
+                initial={{ scale: 0.8, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.8, opacity: 0 }}
+                whileTap={{ scale: 0.95 }}
+                onClick={() => send("game:bbung", { cards: g.can.bbung })}
+                className="w-full h-16 rounded-2xl bg-bbung text-white text-3xl font-black tracking-wider shadow-[0_5px_0_#b3170f,0_0_32px_rgba(255,59,48,.55)] flex items-center justify-center gap-2"
+              >
+                <Zap size={28} fill="currentColor" aria-hidden />
+                뻥!
+              </motion.button>
+            )}
+          </AnimatePresence>
+
+          {actionCount > 0 ? (
+            <div className={clsx("grid gap-2", actionCount === 1 ? "grid-cols-1" : "grid-cols-2")}>
+              {g.can.draw && (
+                <Button variant="gold" onClick={() => send("game:draw")}>
+                  <Layers size={20} aria-hidden /> 뽑기
+                </Button>
+              )}
+              {g.can.stop && (
+                <Button variant="light" onClick={() => send("game:stop")}>
+                  <Hand size={20} aria-hidden /> 스탑
+                </Button>
+              )}
+              {g.can.discard && (
+                <Button variant="gold" disabled={!selected} onClick={() => selected && discard(selected)}>
+                  <Send size={18} aria-hidden /> {selected ? "이 카드 내기" : "카드를 탭하세요"}
+                </Button>
+              )}
+              {g.can.jokbo && (
+                <Button variant="light" className="text-felt animate-pulse" onClick={() => send("game:jokbo")}>
+                  <Sparkles size={20} className="text-gold-dark" aria-hidden /> 족보 완성!
+                </Button>
+              )}
+              {g.can.three && (
+                <Button variant="light" onClick={() => send("game:three")}>
+                  <Target size={20} aria-hidden /> 3장 종료 선언
+                </Button>
+              )}
+            </div>
+          ) : (
+            !g.can.bbung && (
+              <p className="h-12 flex items-center justify-center rounded-2xl bg-white/5 text-sm font-bold text-white/60">
+                같은 숫자 2장이 있으면 뻥 버튼이 나타나요
+              </p>
+            )
           )}
         </div>
       </section>
-
-      {/* 뻥 버튼: 가능할 때만 크게 */}
-      <AnimatePresence>
-        {g.can.bbung && (
-          <motion.button
-            key="bbung"
-            initial={{ scale: 0, rotate: -20 }}
-            animate={{ scale: 1, rotate: 0 }}
-            exit={{ scale: 0 }}
-            whileTap={{ scale: 0.9 }}
-            onClick={() => send("game:bbung", { cards: g.can.bbung })}
-            className="fixed z-40 right-4 bottom-52 w-24 h-24 rounded-full bg-bbung text-white text-3xl font-black shadow-[0_8px_0_#a3170f,0_0_40px_rgba(255,59,48,.8)] animate-pulse"
-          >
-            뻥!
-          </motion.button>
-        )}
-      </AnimatePresence>
 
       {/* 뻥 효과 */}
       <AnimatePresence>
         {bbungFx && (
           <motion.div
-            className="fixed inset-0 z-40 flex flex-col items-center justify-center pointer-events-none"
-            initial={{ opacity: 0, scale: 2 }}
+            className="fixed inset-0 z-40 flex flex-col items-center justify-center pointer-events-none bg-black/30"
+            initial={{ opacity: 0, scale: 1.6 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0 }}
           >
-            <span className="text-8xl font-black text-bbung drop-shadow-[0_4px_0_#fff]">뻥!</span>
+            <span className="text-8xl font-black text-bbung [text-shadow:0_4px_0_#fff,0_0_30px_rgba(0,0,0,.4)]">뻥!</span>
             <span className="mt-2 text-2xl font-black">{bbungFx}</span>
           </motion.div>
         )}
@@ -272,7 +312,7 @@ export function Table({ view }: { view: RoomView }) {
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: 300, opacity: 0 }}
           >
-            <span className="bg-amber-400 text-amber-950 text-4xl font-black px-10 py-4 rounded-2xl shadow-2xl">{banner}</span>
+            <span className="bg-gold text-amber-950 text-4xl font-black px-10 py-4 rounded-2xl shadow-2xl">{banner}</span>
           </motion.div>
         )}
       </AnimatePresence>
@@ -280,34 +320,34 @@ export function Table({ view }: { view: RoomView }) {
       {g.phase === "roundOver" && g.lastResult && <RoundResult view={view} />}
 
       {/* 채팅 */}
-      <Modal open={chatOpen} onClose={() => setChatOpen(false)} title="💬 채팅">
+      <Modal
+        open={chatOpen}
+        onClose={() => setChatOpen(false)}
+        title={
+          <>
+            <MessageCircle size={22} className="text-felt" aria-hidden /> 채팅
+          </>
+        }
+      >
         <Chat className="h-80" />
       </Modal>
 
       {/* 메뉴 */}
       <Modal open={menuOpen} onClose={() => setMenuOpen(false)} title="메뉴">
-        <div className="space-y-2">
-          <Button variant="secondary" className="w-full" onClick={() => { setMenuOpen(false); setRules(true); }}>
-            📖 규칙 보기
+        <div className="space-y-2 pb-2">
+          <Button variant="secondary" className="w-full justify-start" onClick={() => { setMenuOpen(false); setRules(true); }}>
+            <BookOpen size={20} className="text-felt" aria-hidden /> 규칙 보기
           </Button>
-          <Button variant="secondary" className="w-full" onClick={() => setSoundOn(!soundOn)}>
-            {soundOn ? "🔊 소리 끄기" : "🔇 소리 켜기"}
+          <Button variant="secondary" className="w-full justify-start" onClick={() => setSoundOn(!soundOn)}>
+            {soundOn ? <VolumeX size={20} className="text-felt" aria-hidden /> : <Volume2 size={20} className="text-felt" aria-hidden />}
+            {soundOn ? "소리 끄기" : "소리 켜기"}
           </Button>
-          <Button variant="danger" className="w-full" onClick={() => send("room:leave")}>
-            🚪 게임 나가기 (봇이 대신 플레이)
+          <Button variant="danger" className="w-full justify-start" onClick={() => send("room:leave")}>
+            <LogOut size={20} aria-hidden /> 게임 나가기 (봇이 대신 플레이)
           </Button>
         </div>
       </Modal>
     </main>
-  );
-}
-
-function IconButton({ children, onClick, label, dot }: { children: React.ReactNode; onClick: () => void; label: string; dot?: boolean }) {
-  return (
-    <button onClick={onClick} aria-label={label} className="relative w-9 h-9 rounded-full bg-white/10 text-lg">
-      {children}
-      {dot && <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-bbung" />}
-    </button>
   );
 }
 
@@ -318,26 +358,32 @@ function Seat({ m, view, remainMs }: { m: MemberView; view: RoomView; remainMs: 
   const total = view.settings.turnSeconds * 1000;
   const ratio = acting && remainMs !== null ? remainMs / total : acting ? 1 : 0;
   const count = g.handCounts[m.id] ?? 0;
+  const C = 2 * Math.PI * 23;
   return (
-    <div className={clsx("w-[5.6rem] rounded-2xl px-1.5 py-1.5 text-center transition", acting ? "bg-amber-400/20 ring-2 ring-amber-400" : "bg-black/20")}>
-      <div className="relative mx-auto w-14 h-14 flex items-center justify-center">
+    <div
+      className={clsx(
+        "w-[4.6rem] shrink-0 rounded-2xl px-1 pt-2 pb-1.5 text-center transition",
+        acting ? "bg-gold/20 ring-2 ring-gold" : "bg-black/20",
+      )}
+    >
+      <div className="relative mx-auto w-12 h-12 flex items-center justify-center">
         {acting && (
-          <svg className="absolute inset-0 -rotate-90" viewBox="0 0 56 56">
-            <circle cx="28" cy="28" r="26" fill="none" stroke="rgba(255,255,255,.15)" strokeWidth="4" />
-            <circle cx="28" cy="28" r="26" fill="none" stroke="#fbbf24" strokeWidth="4" strokeDasharray={163} strokeDashoffset={163 * (1 - ratio)} strokeLinecap="round" />
+          <svg className="absolute inset-0 -rotate-90" viewBox="0 0 50 50" aria-hidden>
+            <circle cx="25" cy="25" r="23" fill="none" stroke="rgba(255,255,255,.15)" strokeWidth="3" />
+            <circle cx="25" cy="25" r="23" fill="none" stroke="#f5b700" strokeWidth="3" strokeDasharray={C} strokeDashoffset={C * (1 - ratio)} strokeLinecap="round" />
           </svg>
         )}
-        <Avatar emoji={m.emoji} size="md" dim={!m.connected} />
-        {!m.isBot && !m.connected && <span className="absolute -bottom-1 -right-1 text-xs bg-gray-700 rounded-full px-1">봇</span>}
+        <Avatar emoji={m.emoji} size="sm" dim={!m.connected} />
+        {!m.isBot && !m.connected && (
+          <span className="absolute -bottom-1 -right-1 rounded-full bg-gray-700 p-0.5" title="연결 끊김 · 봇이 대신 플레이">
+            <Bot size={12} aria-label="봇이 대신 플레이" />
+          </span>
+        )}
       </div>
       <p className="mt-1 text-xs font-black truncate">{m.nickname}</p>
-      <div className="mt-1 flex justify-center -space-x-3">
-        {Array.from({ length: Math.min(count, 6) }).map((_, i) => (
-          <CardBack key={i} size="xs" />
-        ))}
-      </div>
-      <p className="mt-1 text-[11px] text-white/70">
-        {count}장 · {g.totals[m.id] ?? 0}점
+      <p className="mt-0.5 flex items-center justify-center gap-1 text-xs text-white/75 tabular-nums">
+        <span className="inline-block w-2.5 h-3.5 rounded-[2px] bg-[#d9483a] border border-white/80" aria-hidden />
+        {count} · {g.totals[m.id] ?? 0}점
       </p>
     </div>
   );

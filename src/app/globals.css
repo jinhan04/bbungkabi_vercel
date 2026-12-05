@@ -4,7 +4,40 @@
 
 html,
 body {
-  @apply bg-cream;
+  @apply bg-cream text-ink;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
+  /* 두 번 탭 확대 방지 (손가락 확대는 그대로 가능) */
+  touch-action: manipulation;
+}
+
+/* 키보드로 이동할 때만 보이는 포커스 테두리 */
+:focus-visible {
+  outline: 3px solid #f5b700;
+  outline-offset: 2px;
+}
+
+@layer utilities {
+  .pb-safe {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+  .pt-safe {
+    padding-top: max(0.5rem, env(safe-area-inset-top));
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

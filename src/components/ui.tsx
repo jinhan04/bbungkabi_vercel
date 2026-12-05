@@ -104,7 +104,7 @@ export function Toasts() {
     <div
       aria-live="polite"
       className="fixed inset-x-0 z-[60] flex flex-col items-center gap-2 pointer-events-none px-3"
-      style={{ top: "max(0.75rem, env(safe-area-inset-top))" }}
+      style={{ top: "calc(max(0.5rem, env(safe-area-inset-top)) + 3.5rem)" }}
     >
       <AnimatePresence>
         {toasts.map((t) => (

@@ -78,6 +78,9 @@ export class Game {
   penalty: Record<string, number> = {};
   history: RoundResult[] = [];
 
+  /** 덱 만드는 방법 (테스트에서 카드 순서를 정할 때만 바꿉니다) */
+  makeDeck: () => Card[] = () => shuffle(createDeck(), this.rng);
+
   constructor(players: string[], settings: Partial<Settings> = {}, rng: Rng = Math.random) {
     if (players.length < 1 || players.length > 6) throw new Error("플레이어는 1~6명이어야 합니다.");
     if (new Set(players).size !== players.length) throw new Error("플레이어 이름이 겹칩니다.");
@@ -149,7 +152,7 @@ export class Game {
     if (this.round >= this.settings.rounds) return fail("모든 라운드가 끝났습니다.");
 
     this.round += 1;
-    this.deck = shuffle(createDeck(), this.rng);
+    this.deck = this.makeDeck();
     this.pile = [];
     this.bbunger = null;
     this.hands = {};
@@ -219,12 +222,13 @@ export class Game {
   }
 
   bbung(player: string, cards: Card[]): ActionResult {
-    if (this.phase !== "draw") return fail("지금은 뻥할 수 없습니다.");
+    if (this.phase === "bbungExtra") return fail("다른 사람이 먼저 뻥했어요!");
+    if (this.phase !== "draw") return fail("한발 늦었어요! 이미 다음 사람이 카드를 뽑았어요.");
     const last = this.lastPlayed;
     if (!last) return fail("뻥할 카드가 없습니다.");
     if (last.by === player) return fail("자기가 낸 카드에는 뻥할 수 없습니다.");
     if (cards.length !== 2 || cards[0] === cards[1]) return fail("같은 숫자 2장을 골라야 합니다.");
-    if (!cards.every((c) => rankOf(c) === rankOf(last.card))) return fail("직전 카드와 같은 숫자여야 합니다.");
+    if (!cards.every((c) => rankOf(c) === rankOf(last.card))) return fail("한발 늦었어요! 그새 다른 카드가 나왔어요.");
     const hand = this.hands[player];
     if (!hand || !cards.every((c) => hand.includes(c))) return fail("손에 없는 카드입니다.");
 

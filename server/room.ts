@@ -5,6 +5,7 @@ import type {
   ChatMessage, ClientToServer, GameView, MemberView, RoomSettings, RoomView, ServerToClient,
 } from "../shared/protocol";
 import { LIMITS } from "../shared/protocol";
+import { createDeck, shuffle } from "../shared/engine/cards";
 import { botName } from "./botNames";
 
 type IO = Server<ClientToServer, ServerToClient>;
@@ -25,9 +26,18 @@ const PILE_VIEW = 8; // 화면에 보여줄 최근 카드 수
 const WAITING_GRACE_MS = 15_000; // 대기실에서 새로고침 허용 시간
 const EMPTY_ROOM_MS = 60_000; // 사람이 모두 떠난 방을 지우기까지
 const AUTO_NEXT_ROUND_MS = 20_000; // 라운드 결과 화면에서 자동으로 다음 라운드
+/** 테스트 전용 환경변수 BBK_TEST_DECK="K♠,K♥,..." → 덱 맨 위에 이 순서로 놓음 */
+function testDeckTop(): string[] | null {
+  const v = process.env.BBK_TEST_DECK;
+  return v ? v.split(",").map((c) => c.trim()).filter(Boolean) : null;
+}
+
+// 봇이 뻥을 누르는 데 걸리는 시간 (사람도 경쟁할 수 있게 너무 빠르지 않게)
 const BBUNG_REACT_MS: Record<Difficulty, [number, number]> = {
-  hard: [300, 700], normal: [500, 1000], easy: [700, 1300],
+  hard: [800, 1400], normal: [1000, 1700], easy: [1200, 1900],
 };
+// 카드가 나온 뒤, 다음 차례가 봇이어도 최소 이만큼은 기다렸다가 뽑음 (사람이 뻥을 누를 시간)
+export const BBUNG_WINDOW_MS = 2000;
 
 export const DEFAULT_ROOM_SETTINGS: RoomSettings = { rounds: 5, turnSeconds: 15, doubleFinal: true, uhbbung: false };
 
@@ -212,6 +222,11 @@ export class Room {
       doubleFinal: this.settings.doubleFinal,
       uhbbung: this.settings.uhbbung,
     });
+    const top = testDeckTop();
+    if (top) {
+      // 테스트 전용: 덱 맨 위 카드를 정해 둠 (실제 서버에는 이 환경변수를 넣지 않음)
+      this.game.makeDeck = () => [...top, ...shuffle(createDeck().filter((c) => !top.includes(c)), Math.random)];
+    }
     this.status = "playing";
     this.ready.clear();
     this.emit(this.game.startRound());
@@ -316,7 +331,9 @@ export class Room {
     const autoPlay = !m || m.isBot || m.sockets.size === 0;
     if (autoPlay) {
       const diff = m?.difficulty ?? "normal";
-      this.later(thinkMs(diff, Math.random), () => {
+      const think = thinkMs(diff, Math.random);
+      const delay = g.phase === "draw" && g.lastPlayed ? Math.max(think, BBUNG_WINDOW_MS) : think;
+      this.later(delay, () => {
         const a = decideTurn(g, actor, diff, Math.random);
         if (!a) return;
         this.act(actor, (gg) => {

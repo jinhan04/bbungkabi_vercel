@@ -11,7 +11,11 @@ import { playSound } from "./sound";
  * 화면은 useClient()로 서버가 보내준 상태(view)를 읽고, send()로 행동을 보냅니다.
  */
 
-export const SERVER_URL = process.env.NEXT_PUBLIC_SERVER_URL || "http://localhost:4000";
+/** 게임 서버 주소. 내 컴퓨터(localhost)에서는 로컬 서버, 그 외에는 Render 서버를 씁니다. */
+const RENDER_SERVER = "https://bbungkabi-server.onrender.com";
+export const SERVER_URL =
+  process.env.NEXT_PUBLIC_SERVER_URL ||
+  (typeof window !== "undefined" && window.location.hostname !== "localhost" ? RENDER_SERVER : "http://localhost:4000");
 
 type Status = "idle" | "connecting" | "waking" | "online";
 export type Profile = { nickname: string; emoji: string };

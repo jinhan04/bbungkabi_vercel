@@ -8,8 +8,8 @@
     "start": "next start",
     "lint": "next lint",
     "build-server": "tsc -p tsconfig.server.json",
-    "start-server": "node dist/server/server.js",
-    "test": "vitest run"
+    "start-server": "node dist/server/index.js",
+    "test": "npm run build-server && vitest run"
   },
   "dependencies": {
     "@prisma/client": "^6.8.2",

@@ -45,7 +45,8 @@ describe("봇끼리 게임 1,000판 (규칙이 꼬이지 않는지 확인)", () 
           const r = apply(g, p, a!);
           if (!r.ok) throw new Error(`seed ${seed}: ${r.error}`);
         }
-        if (g.phase !== "roundOver" && g.phase !== "gameOver") {
+        const phase = g.phase as string;
+        if (phase !== "roundOver" && phase !== "gameOver") {
           const total = g.deck.length + g.pile.length + players.reduce((s, p) => s + g.hands[p].length, 0);
           expect(total).toBe(52);
         }

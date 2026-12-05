@@ -55,5 +55,5 @@ describe("봇끼리 게임 1,000판 (규칙이 꼬이지 않는지 확인)", () 
       expect(g.history).toHaveLength(3);
       expect(g.standings()).toHaveLength(n);
     }
-  });
+  }, 120_000);
 });

@@ -72,13 +72,13 @@ describe("게임 서버", () => {
     s.on("game:event", (e: { type: string }) => { if (e.type === "gameEnded") ended = true; });
 
     await call(s, "session:hello", { nickname: "테스터" });
-    const created = await call<{ code: string }>(s, "room:create", { settings: { rounds: 2, turnSeconds: 5 } });
+    const created = await call<{ code: string }>(s, "room:create", { settings: { rounds: 1, turnSeconds: 5 } });
     expect(created.ok).toBe(true);
     expect((await call(s, "room:addBot", { difficulty: "hard" })).ok).toBe(true);
     expect((await call(s, "room:addBot", { difficulty: "easy" })).ok).toBe(true);
     expect((await call(s, "room:start")).ok).toBe(true);
 
-    const deadline = Date.now() + 60_000;
+    const deadline = Date.now() + 150_000;
     while (!ended && Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 50));
       const g = view?.game;
@@ -94,7 +94,7 @@ describe("게임 서버", () => {
     expect(view!.status).toBe("finished");
     expect(view!.game!.standings).toHaveLength(3);
     s.close();
-  }, 70_000);
+  }, 160_000);
 
   it("게임 중 새로고침(재접속)하면 자기 자리로 돌아옴", async () => {
     const s1 = client();

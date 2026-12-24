@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Game } from "./game";
-import { chooseDiscard, decideTurn } from "./bot";
+import { STOP_STYLE, chooseDiscard, decideTurn } from "./bot";
 
 const rng = () => 0.5;
 
@@ -42,10 +42,36 @@ describe("봇 판단", () => {
     expect(chooseDiscard(g, "B", "hard", rng)).not.toMatch(/^9/);
   });
 
-  it("손패가 꽤 낮아도 게임 초반에는 섣불리 스탑하지 않음", () => {
-    const g = gameWith(["A♠", "2♥", "3♣", "4♦", "10♠"], "draw"); // 20점
-    expect(decideTurn(g, "B", "hard", rng)).toEqual({ type: "draw" });
-    const low = gameWith(["A♠", "A♥", "2♣", "2♦", "3♠"], "draw"); // 9점
-    expect(decideTurn(low, "B", "hard", rng)).toEqual({ type: "stop" });
+  /** 3명이 laps바퀴 돌아 바닥에 카드가 쌓인 상태에서, 주사위(roll)에 따라 봇이 스탑하는지 */
+  function stops(hand: string[], laps: number, roll: number, mayGamble = true) {
+    const g = gameWith(hand, "draw");
+    g.pile = g.deck.splice(0, laps * 3).map((card) => ({ by: "X", card }));
+    return decideTurn(g, "B", "normal", () => roll, mayGamble)?.type === "stop";
+  }
+  const sureHand = ["A♠", "A♥", "2♣", "2♦", "3♠"]; // 9점: 남들보다 확실히 낮음
+  const maybeHand = ["A♠", "2♥", "3♣", "4♦", "5♠"]; // 15점: 애매함
+  const highHand = ["2♠", "3♥", "4♣", "5♦", "4♠"]; // 18점
+
+  it("2바퀴가 돌기 전에는 손패가 아무리 좋아도 스탑하지 않음", () => {
+    expect(stops(sureHand, 1, 0)).toBe(false);
+    expect(stops(sureHand, 2, 0)).toBe(true);
+  });
+
+  it("손패가 좋아도 가끔은 욕심내서 한 장 더 뽑음", () => {
+    const { sure } = STOP_STYLE.normal;
+    expect(stops(sureHand, 2, sure - 0.01)).toBe(true);
+    expect(stops(sureHand, 2, sure + 0.01)).toBe(false);
+  });
+
+  it("애매한 손패로도 가끔 지르지만, 높은 손패로는 안 지름", () => {
+    const { gamble } = STOP_STYLE.normal;
+    expect(stops(maybeHand, 2, gamble - 0.01)).toBe(true);
+    expect(stops(maybeHand, 2, gamble + 0.01)).toBe(false);
+    expect(stops(highHand, 2, 0)).toBe(false);
+  });
+
+  it("연결이 끊긴 사람을 대신할 때는 애매한 손패로 지르지 않음", () => {
+    expect(stops(maybeHand, 2, 0, false)).toBe(false);
+    expect(stops(sureHand, 2, 0, false)).toBe(true);
   });
 });

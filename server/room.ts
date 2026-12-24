@@ -376,7 +376,7 @@ export class Room {
       const think = thinkMs(diff, Math.random);
       const delay = g.phase === "draw" && g.lastPlayed ? Math.max(think, BBUNG_WINDOW_MS) : think;
       this.later(delay, () => {
-        const a = decideTurn(g, actor, diff, Math.random);
+        const a = decideTurn(g, actor, diff, Math.random, !!m?.isBot);
         if (!a) return;
         this.act(actor, (gg) => {
           switch (a.type) {

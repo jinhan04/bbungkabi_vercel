@@ -188,7 +188,7 @@ export function Home() {
 
       <div className="mt-auto pt-10 w-full flex flex-col items-center gap-4">
         <AdBanner />
-        <p className="text-xs text-ink/40 font-bold">© 임진한 · 뻥카비</p>
+        <p className="text-xs text-ink/40 font-bold">© 임진한 · 뻥카비 v{process.env.NEXT_PUBLIC_APP_VERSION}</p>
       </div>
     </main>
   );

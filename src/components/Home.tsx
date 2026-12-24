@@ -3,17 +3,18 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useClient } from "@/lib/client";
 import clsx from "clsx";
-import { BookOpen, Check, MessageCircle, Plus } from "lucide-react";
+import { BookOpen, Check, MessageCircle, Plus, X } from "lucide-react";
 import { Avatar, Button, Panel } from "./ui";
 import { PlayingCard } from "./PlayingCard";
 import { RulesModal } from "./Rules";
 import { AdBanner } from "./AdBanner";
 import { startKakaoLogin } from "@/lib/kakao";
+import { cleanNickname } from "@shared/nickname";
 
 const EMOJIS = ["🐶", "🐱", "🦊", "🐰", "🐻", "🐼", "🐯", "🦁", "🐸", "🐷", "🐵", "🐧"];
 
 export function Home() {
-  const { profile, saveProfile, logout, send, status, isKakao } = useClient();
+  const { profile, saveProfile, logout, send, status, isKakao, notice, clearNotice } = useClient();
   const [nickname, setNickname] = useState("");
   const [emoji, setEmoji] = useState("🐶");
   const [code, setCode] = useState("");
@@ -38,10 +39,13 @@ export function Home() {
     void send("room:join", { code: inviteCode });
   }, [status, inviteCode, send]);
 
+  const badNickname = nickname.trim() !== "" && !cleanNickname(nickname);
+
   const enter = (e: FormEvent) => {
     e.preventDefault();
-    if (!nickname.trim()) return;
-    saveProfile({ nickname: nickname.trim(), emoji });
+    const clean = cleanNickname(nickname);
+    if (!clean) return;
+    saveProfile({ nickname: clean, emoji });
   };
 
   const create = async () => {
@@ -74,6 +78,15 @@ export function Home() {
         <h1 className="text-5xl font-black text-felt tracking-tight mt-3">뻥카비</h1>
         <p className="mt-2 text-ink/60 font-bold">친구들과 우당탕탕 심리 카드게임</p>
       </div>
+
+      {notice && (
+        <div role="alert" className="w-full max-w-sm mb-4 flex items-center gap-2 rounded-2xl bg-gold/25 border border-gold px-4 py-2">
+          <p className="flex-1 text-sm font-bold">{notice}</p>
+          <button onClick={clearNotice} aria-label="안내 닫기" className="h-11 w-11 -mr-2 shrink-0 inline-flex items-center justify-center">
+            <X size={18} />
+          </button>
+        </div>
+      )}
 
       <Panel className="w-full max-w-sm p-5">
         {!profile ? (
@@ -125,9 +138,16 @@ export function Home() {
                 maxLength={10}
                 placeholder="최대 10자"
                 className="mt-1 w-full text-center text-lg font-bold rounded-2xl border-2 border-ink/10 bg-white px-4 py-3 outline-none focus:border-felt"
+                aria-invalid={badNickname}
+                aria-describedby={badNickname ? "nickname-error" : undefined}
               />
+              {badNickname && (
+                <span id="nickname-error" role="alert" className="mt-1.5 block text-center text-sm font-bold text-rose-700">
+                  이 닉네임은 쓸 수 없어요. 글자나 숫자를 넣어 주세요.
+                </span>
+              )}
             </label>
-            <Button className="w-full text-lg" disabled={!nickname.trim()}>
+            <Button className="w-full text-lg" disabled={!cleanNickname(nickname)}>
               시작하기
             </Button>
           </form>

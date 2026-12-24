@@ -43,6 +43,8 @@ export type GameView = {
   };
   /** 턴이 끝나는 시각 (서버 시계 기준 ms) */
   turnEndsAt: number | null;
+  /** 라운드 결과 화면에서 자동으로 다음 라운드가 시작되는 시각 (서버 시계 기준 ms) */
+  nextRoundAt: number | null;
   lastResult: RoundResult | null;
   ready: string[];
   standings: Standing[] | null;
@@ -63,7 +65,7 @@ export type ChatMessage = { from: string; nickname: string; text: string; at: nu
 export type Ack<T = object> = (res: ({ ok: true } & T) | { ok: false; error: string }) => void;
 
 export interface ClientToServer {
-  "session:hello": (p: { token?: string; nickname: string; emoji: string }, ack: Ack<{ token: string; userId: string; roomCode: string | null }>) => void;
+  "session:hello": (p: { token?: string; nickname: string; emoji: string }, ack: Ack<{ token: string; userId: string; roomCode: string | null; serverId: string }>) => void;
   "room:create": (p: { settings?: Partial<RoomSettings> }, ack: Ack<{ code: string }>) => void;
   "room:join": (p: { code: string }, ack: Ack) => void;
   "room:leave": (p: object, ack: Ack) => void;
@@ -85,7 +87,8 @@ export interface ServerToClient {
   "room:state": (view: RoomView) => void;
   "game:event": (e: GameEvent) => void;
   "chat:message": (m: ChatMessage) => void;
-  "room:kicked": (p: { reason: string }) => void;
+  /** 방에서 나가졌음 → 화면은 홈으로 */
+  "room:left": () => void;
 }
 
 export const LIMITS = {

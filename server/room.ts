@@ -62,6 +62,12 @@ export class Room {
   ready = new Set<string>();
   private timers: NodeJS.Timeout[] = [];
   private turnEndsAt: number | null = null;
+  private nextRoundAt: number | null = null;
+  /** 게임이 한 단계 진행될 때마다 1씩 늘고, 그때의 시각을 기록 (남은 시간 계산의 기준) */
+  private step = 0;
+  private stepStartedAt = 0;
+  /** 지금 걸려 있는 타이머가 어떤 상황용인지. 상황이 그대로면 타이머를 건드리지 않음 */
+  private timerKey = "";
   private emptyTimer?: NodeJS.Timeout;
 
   constructor(
@@ -104,6 +110,7 @@ export class Room {
     clearTimeout(m.leaveTimer);
     clearTimeout(this.emptyTimer);
     m.sockets.add(socketId);
+    if (this.status === "finished") this.ensureHost();
     this.io.in(socketId).socketsJoin(this.channel);
     this.sync();
     return { ok: true };
@@ -117,6 +124,12 @@ export class Room {
     if (m.sockets.size > 0) return;
     if (this.status === "waiting") {
       m.leaveTimer = setTimeout(() => this.remove(userId), WAITING_GRACE_MS);
+    } else if (this.status === "finished") {
+      // 새로고침일 수 있으니 잠시 기다렸다가 방장을 넘김
+      m.leaveTimer = setTimeout(() => {
+        this.ensureHost();
+        this.sync();
+      }, WAITING_GRACE_MS);
     } else {
       this.system(`${m.nickname}님 연결이 끊겨 봇이 대신 플레이합니다.`);
     }
@@ -128,10 +141,16 @@ export class Room {
   leave(userId: string) {
     const m = this.member(userId);
     if (!m) return;
-    for (const s of m.sockets) this.io.in(s).socketsLeave(this.channel);
+    clearTimeout(m.leaveTimer);
+    for (const s of m.sockets) {
+      this.io.in(s).socketsLeave(this.channel);
+      this.io.to(s).emit("room:left"); // 화면을 홈으로 돌려보냄
+    }
     m.sockets.clear();
-    if (this.status === "playing") {
-      this.system(`${m.nickname}님이 나가서 봇이 대신 플레이합니다.`);
+    if (this.status !== "waiting") {
+      // 결과 화면에서 이름이 사라지지 않게 명단에는 남겨둠 (다음 판을 시작할 때 정리)
+      this.system(this.status === "playing" ? `${m.nickname}님이 나가서 봇이 대신 플레이합니다.` : `${m.nickname}님이 나갔습니다.`);
+      this.ensureHost();
       this.checkEmpty();
       this.sync();
     } else {
@@ -145,15 +164,20 @@ export class Room {
     this.members = this.members.filter((x) => x !== m);
     this.ready.delete(userId);
     if (!m.isBot) this.system(`${m.nickname}님이 나갔습니다.`);
-    if (this.hostId === userId) {
-      const next = this.members.find((x) => !x.isBot && x.sockets.size > 0) ?? this.members.find((x) => !x.isBot);
-      if (next) {
-        this.hostId = next.id;
-        this.system(`${next.nickname}님이 방장이 되었습니다.`);
-      }
-    }
+    if (this.hostId === userId) this.ensureHost();
     this.checkEmpty();
     this.sync();
+  }
+
+  /** 방장이 자리에 없으면 접속 중인 다음 사람에게 방장을 넘김 */
+  private ensureHost() {
+    const host = this.member(this.hostId);
+    if (host && host.sockets.size > 0) return;
+    const humans = this.members.filter((x) => !x.isBot && x !== host);
+    const next = humans.find((x) => x.sockets.size > 0) ?? (host ? undefined : humans[0]);
+    if (!next) return;
+    this.hostId = next.id;
+    this.system(`${next.nickname}님이 방장이 되었습니다.`);
   }
 
   private checkEmpty() {
@@ -278,7 +302,12 @@ export class Room {
   private emit(r: ActionResult) {
     if (!r.ok) return;
     for (const e of r.events) this.io.to(this.channel).emit("game:event", e);
-    if (r.events.some((e: GameEvent) => e.type === "gameEnded")) this.status = "finished";
+    if (r.events.some((e: GameEvent) => e.type === "gameEnded")) {
+      this.status = "finished";
+      this.ensureHost();
+    }
+    this.step += 1;
+    this.stepStartedAt = Date.now();
     this.sync();
   }
 
@@ -288,6 +317,7 @@ export class Room {
     for (const t of this.timers) clearTimeout(t);
     this.timers = [];
     this.turnEndsAt = null;
+    this.nextRoundAt = null;
   }
 
   private later(ms: number, fn: () => void) {
@@ -302,14 +332,27 @@ export class Room {
     );
   }
 
-  /** 상태가 바뀔 때마다 타이머를 새로 잡습니다. (이전 타이머는 모두 취소) */
+  /** 지금 행동할 사람이 봇이거나 자리를 비웠으면 자동으로 진행 */
+  private isAuto(actor: string | null) {
+    const m = actor ? this.member(actor) : undefined;
+    return !m || m.isBot || m.sockets.size === 0;
+  }
+
+  /**
+   * 게임이 진행됐거나, 행동할 사람이 끊김/복귀했을 때만 타이머를 새로 잡습니다.
+   * 다른 사람의 입장, 새로고침, 준비 버튼으로는 남은 시간이 바뀌지 않습니다.
+   */
   private schedule() {
-    this.clearTimers();
     const g = this.game;
+    const key = g && this.status === "playing" ? `${this.step}:${this.isAuto(g.actor)}` : "";
+    if (key && key === this.timerKey) return;
+    this.timerKey = key;
+    this.clearTimers();
     if (!g || this.status !== "playing") return;
 
     if (g.phase === "roundOver") {
-      this.later(AUTO_NEXT_ROUND_MS, () => this.nextRound());
+      this.nextRoundAt = this.stepStartedAt + AUTO_NEXT_ROUND_MS;
+      this.later(this.nextRoundAt - Date.now(), () => this.nextRound());
       return;
     }
 
@@ -328,8 +371,7 @@ export class Room {
     const actor = g.actor;
     if (!actor) return;
     const m = this.member(actor);
-    const autoPlay = !m || m.isBot || m.sockets.size === 0;
-    if (autoPlay) {
+    if (this.isAuto(actor)) {
       const diff = m?.difficulty ?? "normal";
       const think = thinkMs(diff, Math.random);
       const delay = g.phase === "draw" && g.lastPlayed ? Math.max(think, BBUNG_WINDOW_MS) : think;
@@ -348,15 +390,14 @@ export class Room {
         });
       });
     } else {
-      const ms = this.settings.turnSeconds * 1000;
-      this.turnEndsAt = Date.now() + ms;
-      this.later(ms, () => this.act(actor, (gg) => gg.timeout()));
+      this.turnEndsAt = this.stepStartedAt + this.settings.turnSeconds * 1000;
+      this.later(Math.max(0, this.turnEndsAt - Date.now()), () => this.act(actor, (gg) => gg.timeout()));
     }
   }
 
   // ───────── 화면으로 상태 보내기 ─────────
 
-  /** 타이머를 다시 잡고, 사람마다 자기 손패가 담긴 상태를 보냅니다. */
+  /** 필요하면 타이머를 잡고, 사람마다 자기 손패가 담긴 상태를 보냅니다. */
   sync() {
     this.schedule();
     for (const m of this.members) {
@@ -404,6 +445,7 @@ export class Room {
         bbung: inGame ? g.bbungOption(me) : null,
       },
       turnEndsAt: this.turnEndsAt,
+      nextRoundAt: this.nextRoundAt,
       lastResult: g.history[g.history.length - 1] ?? null,
       ready: [...this.ready],
       standings: g.phase === "gameOver" ? g.standings() : null,

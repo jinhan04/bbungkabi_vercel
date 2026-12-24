@@ -1,0 +1,21 @@
+# Render 설정 파일: Render에서 "Blueprint"로 이 저장소를 연결하면 자동으로 게임 서버가 만들어집니다.
+services:
+  - type: web
+    name: bbungkabi-server
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci && npm run build-server
+    startCommand: npm run start-server
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ALLOWED_ORIGINS
+        value: https://bbungkabi-vercel.vercel.app,https://bbungkabi-vercel-*.vercel.app,http://localhost:3000
+      - key: KAKAO_REST_API_KEY
+        sync: false
+      - key: KAKAO_CLIENT_SECRET
+        sync: false

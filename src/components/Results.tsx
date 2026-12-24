@@ -25,20 +25,22 @@ const JOKBO: Record<string, string> = {
 };
 
 /** 라운드 결과 (테이블 위에 뜨는 창) */
-export function RoundResult({ view }: { view: RoomView }) {
+export function RoundResult({ view, onShowFinal }: { view: RoomView; onShowFinal: () => void }) {
   const g = view.game!;
   const r = g.lastResult!;
-  const { send } = useClient();
+  const { send, clockOffset } = useClient();
   const name = useNames();
+  const gameOver = g.phase === "gameOver";
   const iAmReady = g.ready.includes(view.me);
   const isFinalDouble = view.settings.doubleFinal && r.round === g.rounds;
 
-  // 20초 뒤 자동으로 다음 라운드 (서버와 같은 시간)
-  const [left, setLeft] = useState(20);
+  // 자동으로 다음 라운드가 시작되기까지 남은 시간 (서버가 알려준 시각 기준)
+  const [now, setNow] = useState(Date.now());
   useEffect(() => {
-    const t = setInterval(() => setLeft((s) => Math.max(0, s - 1)), 1000);
+    const t = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(t);
-  }, [r.round]);
+  }, []);
+  const left = g.nextRoundAt ? Math.max(0, Math.ceil((g.nextRoundAt - (now + clockOffset)) / 1000)) : 0;
 
   const rows = Object.keys(r.final).sort((a, b) => r.final[a] - r.final[b]);
   const headline =
@@ -105,12 +107,20 @@ export function RoundResult({ view }: { view: RoomView }) {
 
         {/* 버튼: 항상 아래에 보임 */}
         <div className="px-5 pt-3 pb-safe border-t border-ink/10">
-          <Button className="w-full text-lg" disabled={iAmReady} onClick={() => send("game:ready")}>
-            {iAmReady ? "다른 사람 기다리는 중..." : `다음 라운드 준비 (${left}초)`}
-          </Button>
-          <p className="mt-2 text-center text-xs text-ink/60">
-            준비 {g.ready.length}/{view.members.filter((m) => !m.isBot && m.connected).length}명 · 시간이 지나면 자동 시작
-          </p>
+          {gameOver ? (
+            <Button className="w-full text-lg" onClick={onShowFinal}>
+              <Trophy size={20} aria-hidden /> 최종 결과 보기
+            </Button>
+          ) : (
+            <>
+              <Button className="w-full text-lg" disabled={iAmReady} onClick={() => send("game:ready")}>
+                {iAmReady ? `다른 사람 기다리는 중... (${left}초)` : `다음 라운드 준비 (${left}초)`}
+              </Button>
+              <p className="mt-2 text-center text-xs text-ink/60">
+                준비 {g.ready.length}/{view.members.filter((m) => !m.isBot && m.connected).length}명 · 시간이 지나면 자동 시작
+              </p>
+            </>
+          )}
         </div>
       </motion.div>
     </div>

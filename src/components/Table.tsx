@@ -16,7 +16,7 @@ import { RulesModal } from "./Rules";
 import { RoundResult } from "./Results";
 
 /** 게임 테이블 화면 */
-export function Table({ view }: { view: RoomView }) {
+export function Table({ view, onShowFinal }: { view: RoomView; onShowFinal: () => void }) {
   const g = view.game!;
   const { send, onGameEvent, toast, clockOffset, soundOn, setSoundOn, chat } = useClient();
   const name = useNames();
@@ -111,6 +111,10 @@ export function Table({ view }: { view: RoomView }) {
   const others = myIdx >= 0 ? [...players.slice(myIdx + 1), ...players.slice(0, myIdx)] : players;
   const meMember = players.find((m) => m.id === me);
 
+  const leave = async () => {
+    const r = await send("room:leave");
+    if (r.ok) toast(`방 코드 ${view.code}를 입력하면 다시 돌아올 수 있어요`);
+  };
   const discard = (card: string) => send("game:discard", { card });
   const onCardTap = (card: string) => {
     if (!g.can.discard) return;
@@ -318,7 +322,7 @@ export function Table({ view }: { view: RoomView }) {
         )}
       </AnimatePresence>
 
-      {g.phase === "roundOver" && g.lastResult && <RoundResult view={view} />}
+      {(g.phase === "roundOver" || g.phase === "gameOver") && g.lastResult && <RoundResult view={view} onShowFinal={onShowFinal} />}
 
       {/* 채팅 */}
       <Modal
@@ -343,7 +347,7 @@ export function Table({ view }: { view: RoomView }) {
             {soundOn ? <VolumeX size={20} className="text-felt" aria-hidden /> : <Volume2 size={20} className="text-felt" aria-hidden />}
             {soundOn ? "소리 끄기" : "소리 켜기"}
           </Button>
-          <Button variant="danger" className="w-full justify-start" onClick={() => send("room:leave")}>
+          <Button variant="danger" className="w-full justify-start" onClick={leave}>
             <LogOut size={20} aria-hidden /> 게임 나가기 (봇이 대신 플레이)
           </Button>
         </div>

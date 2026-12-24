@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, Re
 import { io, Socket } from "socket.io-client";
 import { MotionConfig } from "framer-motion";
 import type { ChatMessage, ClientToServer, GameEvent, RoomView, ServerToClient } from "@shared/protocol";
+import { cleanNickname } from "@shared/nickname";
 import { playSound } from "./sound";
 
 /**
@@ -36,6 +37,9 @@ type ClientState = {
   chat: ChatMessage[];
   send: (event: keyof ClientToServer, payload?: object) => Promise<Reply>;
   onGameEvent: (fn: (e: GameEvent) => void) => () => void;
+  /** 홈 화면에 닫을 때까지 보여줄 안내 (예: 서버가 다시 켜져 게임이 끝남) */
+  notice: string | null;
+  clearNotice: () => void;
   toasts: Toast[];
   toast: (text: string, tone?: Toast["tone"]) => void;
   soundOn: boolean;
@@ -63,6 +67,9 @@ export function ClientProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [soundOn, setSoundOnState] = useState(true);
   const [isKakao, setIsKakao] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const roomCodeRef = useRef<string | null>(null); // 지금 들어가 있는 방
+  const serverIdRef = useRef<string | null>(null);
   const socketRef = useRef<Socket<ServerToClient, ClientToServer> | null>(null);
   const listeners = useRef(new Set<(e: GameEvent) => void>());
 
@@ -76,7 +83,8 @@ export function ClientProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     try {
       const p = localStorage.getItem(LS.profile);
-      if (p) setProfile(JSON.parse(p));
+      const saved = p ? (JSON.parse(p) as Profile) : null;
+      if (saved && cleanNickname(saved.nickname)) setProfile(saved);
       setSoundOnState(localStorage.getItem(LS.sound) !== "off");
       setIsKakao(tokenIsKakao(localStorage.getItem(LS.token)));
     } catch {}
@@ -105,11 +113,30 @@ export function ClientProvider({ children }: { children: ReactNode }) {
         "session:hello",
         { token: localStorage.getItem(LS.token) ?? undefined, nickname: profile.nickname, emoji: profile.emoji },
         (r) => {
-          if (!r.ok) return toast(r.error, "error");
+          if (!r.ok) {
+            // 연결 화면에 갇히지 않게 닉네임 화면으로 돌려보냄
+            toast(r.error, "error");
+            setProfile(null);
+            setView(null);
+            setStatus("idle");
+            return;
+          }
           localStorage.setItem(LS.token, r.token);
           setUserId(r.userId);
           setIsKakao(r.userId.startsWith("kakao:"));
-          if (!r.roomCode) setView(null);
+          if (!r.roomCode) {
+            if (roomCodeRef.current) {
+              const restarted = serverIdRef.current !== null && serverIdRef.current !== r.serverId;
+              setNotice(
+                restarted
+                  ? "서버가 다시 켜져서 하던 게임이 끝났어요. 방을 새로 만들어 주세요."
+                  : "연결이 끊긴 동안 방에서 빠졌어요. 방을 새로 만들거나 코드로 다시 들어가 주세요.",
+              );
+            }
+            roomCodeRef.current = null;
+            setView(null);
+          }
+          serverIdRef.current = r.serverId;
           setStatus("online");
         },
       );
@@ -117,7 +144,13 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     socket.on("disconnect", () => setStatus("connecting"));
     socket.on("room:state", (v) => {
       setClockOffset(v.serverNow - Date.now());
+      roomCodeRef.current = v.code;
+      setNotice(null);
       setView(v);
+    });
+    socket.on("room:left", () => {
+      roomCodeRef.current = null;
+      setView(null);
     });
     socket.on("chat:message", (m) => {
       setChat((c) => [...c.slice(-80), m]);
@@ -158,10 +191,13 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     socketRef.current?.emit("room:leave", {}, () => {});
     localStorage.removeItem(LS.profile);
     setProfile(null);
+    roomCodeRef.current = null;
     setView(null);
     setChat([]);
     setStatus("idle");
   }, []);
+
+  const clearNotice = useCallback(() => setNotice(null), []);
 
   const setSoundOn = useCallback((on: boolean) => {
     localStorage.setItem(LS.sound, on ? "on" : "off");
@@ -183,7 +219,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider
       value={{
         status, isKakao, profile, saveProfile, logout, userId, view, clockOffset, chat, send,
-        onGameEvent, toasts, toast, soundOn, setSoundOn,
+        onGameEvent, notice, clearNotice, toasts, toast, soundOn, setSoundOn,
       }}
     >
       <MotionConfig reducedMotion="user">{children}</MotionConfig>

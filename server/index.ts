@@ -5,8 +5,9 @@ import { Server, Socket } from "socket.io";
 import { Room } from "./room";
 import { issueToken, verifyToken } from "./auth";
 import { kakaoLogin } from "./kakao";
+import { randomUUID } from "crypto";
 import type { ClientToServer, ServerToClient } from "../shared/protocol";
-import { LIMITS } from "../shared/protocol";
+import { cleanNickname } from "../shared/nickname";
 
 /**
  * 뻥카비 게임 서버.
@@ -75,6 +76,13 @@ const io = new Server<ClientToServer, ServerToClient>(httpServer, {
   maxHttpBufferSize: 16 * 1024, // 큰 메시지 차단
 });
 
+/** 서버를 켤 때마다 바뀌는 값. 화면이 "서버가 다시 켜졌는지" 알 수 있게 알려줌 */
+const SERVER_ID = randomUUID();
+// 무료 서버가 버틸 수 있게 방 수를 제한
+const MAX_ROOMS = 300;
+const CREATE_LIMIT = 10; // 한 접속이 1분에 만들 수 있는 방 수
+const CREATE_WINDOW_MS = 60_000;
+
 type Session = { userId: string; nickname: string; emoji: string };
 const rooms = new Map<string, Room>();
 const userRoom = new Map<string, string>(); // 유저 → 들어가 있는 방 코드
@@ -92,9 +100,6 @@ function newCode(): string {
   }
 }
 
-function cleanNickname(s: unknown): string {
-  return String(s ?? "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, LIMITS.nicknameMax);
-}
 function cleanEmoji(s: unknown): string {
   const e = String(s ?? "").trim();
   return e && [...e].length <= 2 ? e : "🐶";
@@ -132,17 +137,20 @@ function leaveCurrent(userId: string) {
   const room = roomOf(userId);
   if (!room) return;
   room.leave(userId);
-  // 게임 중이 아니면 방 목록에서도 빠짐 (게임 중에는 다시 돌아올 수 있게 남겨둠)
-  if (!room.member(userId)) userRoom.delete(userId);
+  // 스스로 나갔으면 자동으로 끌려 들어가지 않음. 게임 중이던 방은 방 코드로 다시 들어가면 자기 자리로 돌아감
+  userRoom.delete(userId);
 }
 
 io.on("connection", (socket) => {
+  let createdAt: number[] = []; // 최근에 방을 만든 시각들
+
   socket.on("session:hello", (payload, ack) => {
     const reply = typeof ack === "function" ? ack : () => {};
     try {
       const nickname = cleanNickname(payload?.nickname);
       if (!nickname) return reply({ ok: false, error: "닉네임을 입력해 주세요." });
-      const userId = verifyToken(payload?.token) ?? `guest:${crypto.randomUUID()}`;
+      // 접속 하나는 한 사람으로 고정 (도중에 다른 사람으로 바뀌면 예전 자리가 주인 없이 남음)
+      const userId = (socket.data as Partial<Session>).userId ?? verifyToken(payload?.token) ?? `guest:${randomUUID()}`;
       const session: Session = { userId, nickname, emoji: cleanEmoji(payload?.emoji) };
       Object.assign(socket.data, session);
 
@@ -151,7 +159,7 @@ io.on("connection", (socket) => {
       if (room?.member(userId)) room.join({ id: userId, nickname, emoji: session.emoji }, socket.id);
       else userRoom.delete(userId);
 
-      reply({ ok: true, token: issueToken(userId), userId, roomCode: room?.member(userId) ? room.code : null });
+      reply({ ok: true, token: issueToken(userId), userId, roomCode: room?.member(userId) ? room.code : null, serverId: SERVER_ID });
     } catch (e) {
       console.error("[session:hello]", e);
       reply({ ok: false, error: "서버 오류가 났습니다." });
@@ -159,6 +167,11 @@ io.on("connection", (socket) => {
   });
 
   handle(socket, "room:create", (p, s) => {
+    const now = Date.now();
+    createdAt = createdAt.filter((t) => now - t < CREATE_WINDOW_MS);
+    if (createdAt.length >= CREATE_LIMIT) return { ok: false, error: "방을 너무 자주 만들었어요. 1분 뒤에 다시 해 주세요." };
+    if (rooms.size >= MAX_ROOMS) return { ok: false, error: "지금 방이 너무 많아요. 잠시 후 다시 해 주세요." };
+    createdAt.push(now);
     leaveCurrent(s.userId);
     const code = newCode();
     const room = new Room(code, io, { id: s.userId, nickname: s.nickname, emoji: s.emoji },

@@ -15,15 +15,16 @@ export type BotAction =
 /**
  * 봇의 판단. 봇은 사람과 똑같이 "보이는 정보"만 씁니다:
  * 내 손패, 바닥에 나온 카드, 남들 카드 장수, 덱 장수. (남의 손패나 덱 순서는 안 봄)
+ * mayGamble: 연결이 끊긴 사람을 대신할 때는 false → 그 사람 점수로 무리한 스탑을 하지 않음
  */
-export function decideTurn(game: Game, bot: string, difficulty: Difficulty, rng: Rng): BotAction | null {
+export function decideTurn(game: Game, bot: string, difficulty: Difficulty, rng: Rng, mayGamble = true): BotAction | null {
   if (game.actor !== bot) return null;
   const hand = game.hands[bot];
 
   if (game.phase === "bbungExtra") return { type: "discard", card: chooseDiscard(game, bot, difficulty, rng) };
 
   if (game.phase === "draw") {
-    if (shouldStop(game, bot, difficulty, rng)) return { type: "stop" };
+    if (shouldStop(game, bot, difficulty, rng, mayGamble)) return { type: "stop" };
     return { type: "draw" };
   }
 
@@ -144,26 +145,42 @@ function atLeastTwo(N: number, m: number, k: number): number {
 // ───────── 스탑할까 ─────────
 
 /**
- * 스탑은 실패하면 +30이라, 남들보다 확실히 낮을 때만 합니다.
- * 남들 점수는 모르니 "카드 장수 × 장당 예상 점수"로 추정합니다.
+ * 봇의 스탑 성격. 재미를 위해 일부러 완벽하지 않게 만든 값이라, 난이도를 바꾸고 싶으면 여기 숫자만 고치면 됩니다.
+ * - sure: 이길 것 같은 손패일 때, 이번 턴에 바로 스탑할 확률 (나머지는 "한 장만 더!" 하고 욕심냄)
+ * - gamble: 이길지 애매한 손패일 때, 그냥 질러 볼 확률 (여기서 스탑 실패가 나옴)
+ */
+export const STOP_STYLE: Record<Difficulty, { sure: number; gamble: number }> = {
+  easy: { sure: 0.3, gamble: 0.5 },
+  normal: { sure: 0.4, gamble: 0.4 },
+  hard: { sure: 0.6, gamble: 0.2 },
+};
+
+/** 이만큼 돌기 전에는 봇이 스탑하지 않음 (사람이 뭘 해 보기도 전에 끝나면 재미없으니까) */
+const MIN_LAPS_BEFORE_STOP = 2;
+
+/** 질러 보는 스탑도 손패가 이 점수 이하일 때만 (터무니없는 스탑은 안 함) */
+const MAX_GAMBLE_SCORE = 15;
+
+/**
+ * 남들 점수는 모르니 "카드 장수 × 장당 예상 점수"로 추정하고, 내 점수와 비교합니다.
  * 게임이 진행될수록 다들 낮은 카드만 남기므로 장당 예상 점수가 내려갑니다.
  */
-function shouldStop(game: Game, bot: string, difficulty: Difficulty, rng: Rng): boolean {
+function shouldStop(game: Game, bot: string, difficulty: Difficulty, rng: Rng, mayGamble: boolean): boolean {
   const mine = handScore(game.hands[bot]);
   const opp = opponents(game, bot);
   if (opp.length === 0) return mine <= 10;
   if (mine > 20) return false;
 
-  const turnsPassed = game.pile.length / Math.max(1, game.players.length);
-  const perCard = Math.max(2.2, 6.5 - 0.8 * turnsPassed); // 1바퀴 돌 때마다 장당 0.8점씩 낮아진다고 봄
-  const minOpp = Math.min(...opp.map((k) => k * perCard));
+  const laps = game.pile.length / game.players.length;
+  if (laps < MIN_LAPS_BEFORE_STOP) return false;
 
-  // 얼마나 확실해야 스탑하는지 (낮을수록 신중)
-  const margin = difficulty === "hard" ? 0.5 : difficulty === "normal" ? 0.45 : 0.6;
-  const noise = 1 + (rng() - 0.5) * (difficulty === "hard" ? 0.1 : 0.3);
-  let limit = minOpp * margin * noise;
-  if (game.deck.length <= game.players.length) limit = minOpp * 0.8; // 곧 덱이 끝나면 조금 과감하게
-  return mine <= limit;
+  const perCard = Math.max(2.2, 6.5 - 0.8 * laps); // 1바퀴 돌 때마다 장당 0.8점씩 낮아진다고 봄
+  const minOpp = Math.min(...opp.map((k) => k * perCard));
+  const { sure, gamble } = STOP_STYLE[difficulty];
+
+  if (mine <= minOpp * 0.5) return rng() < sure;
+  if (mayGamble && mine <= Math.min(minOpp, MAX_GAMBLE_SCORE)) return rng() < gamble;
+  return false;
 }
 
 /** 봇이 생각하는 시간 (ms) */

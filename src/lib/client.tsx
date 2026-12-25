@@ -94,13 +94,17 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     (globalThis as { __bbkSound?: boolean }).__bbkSound = soundOn;
   }, [soundOn]);
 
+  // 화면을 열자마자 서버를 깨우기 시작 (카카오 로그인하는 동안 깨어나게)
+  useEffect(() => {
+    fetch(`${SERVER_URL}/health`).catch(() => {});
+  }, []);
+
   // 프로필이 있으면 서버에 연결
   useEffect(() => {
     if (!profile) return;
     setStatus("connecting");
     // 무료 서버는 잠들어 있을 수 있어서, 3초 안에 연결이 안 되면 "깨우는 중" 안내
     const wakeTimer = setTimeout(() => setStatus((s) => (s === "connecting" ? "waking" : s)), 3000);
-    fetch(`${SERVER_URL}/health`).catch(() => {});
 
     const socket: Socket<ServerToClient, ClientToServer> = io(SERVER_URL, {
       transports: ["websocket"],

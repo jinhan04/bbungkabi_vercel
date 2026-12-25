@@ -32,7 +32,7 @@ export default function KakaoCallback() {
           </a>
         </>
       ) : (
-        <p className="text-xl font-black animate-pulse">카카오 로그인 중... (서버가 잠들어 있으면 1분 정도 걸려요)</p>
+        <p className="text-xl font-black animate-pulse">카카오 로그인 중... (서버가 잠들어 있으면 2분 정도 걸려요)</p>
       )}
     </main>
   );

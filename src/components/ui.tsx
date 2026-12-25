@@ -128,7 +128,7 @@ export function Toasts() {
   );
 }
 
-/** 서버가 잠들어 있을 때 (무료 서버는 처음 접속에 1분 정도 걸릴 수 있음) */
+/** 서버가 잠들어 있을 때 (무료 서버는 처음 접속에 2분 정도 걸릴 수 있음) */
 export function ConnectionOverlay() {
   const { status, profile } = useClient();
   if (!profile || status === "online" || status === "idle") return null;
@@ -140,7 +140,7 @@ export function ConnectionOverlay() {
         </div>
         <p className="mt-5 text-xl font-black">{status === "waking" ? "서버를 깨우는 중이에요..." : "서버에 연결 중..."}</p>
         {status === "waking" && (
-          <p className="mt-2 text-sm text-ink/60 max-w-xs">한동안 아무도 없으면 서버가 잠들어요. 1분 정도만 기다려 주세요!</p>
+          <p className="mt-2 text-sm text-ink/60 max-w-xs">한동안 아무도 없으면 서버가 잠들어요. 2분 정도만 기다려 주세요!</p>
         )}
       </div>
     </div>

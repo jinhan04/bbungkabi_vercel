@@ -3,12 +3,12 @@ export const SERVER_DOWN = "게임 서버에 연결하지 못했어요. 잠시 �
 type Options = { limitMs?: number; tryMs?: number; pauseMs?: number; fetchFn?: typeof fetch };
 
 /**
- * 잠든 무료 서버가 깨어날 때까지 기다립니다 (최대 2분).
- * 사파리는 응답이 늦으면 요청을 끊고 "Load failed"를 내므로, 한 번에 오래 기다리지 않고 나눠서 다시 물어봅니다.
+ * 잠든 무료 서버가 깨어날 때까지 기다립니다 (최대 4분. 실제로 재 보니 2분쯤 걸림).
+ * 잠든 동안 Render는 바로 502를 돌려주거나 한참 답을 안 합니다. 그래서 한 번에 오래 기다리지 않고 나눠서 다시 물어봅니다.
  */
 export async function waitForServer(
   serverUrl: string,
-  { limitMs = 120_000, tryMs = 20_000, pauseMs = 2_000, fetchFn = fetch }: Options = {},
+  { limitMs = 240_000, tryMs = 20_000, pauseMs = 2_000, fetchFn = fetch }: Options = {},
 ): Promise<void> {
   const deadline = Date.now() + limitMs;
   while (Date.now() < deadline) {

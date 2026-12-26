@@ -2,10 +2,11 @@ import type { Server } from "socket.io";
 import { Game, GameEvent, ActionResult } from "../shared/engine/game";
 import { Difficulty, decideBbung, decideTurn, thinkMs } from "../shared/engine/bot";
 import type {
-  ChatMessage, ClientToServer, GameView, MemberView, RoomSettings, RoomView, ServerToClient,
+  ChatMessage, ClientToServer, GameView, MemberView, Reward, RoomSettings, RoomView, ServerToClient,
 } from "../shared/protocol";
 import { LIMITS } from "../shared/protocol";
 import { createDeck, shuffle } from "../shared/engine/cards";
+import { hasRecords } from "./records";
 import { botName } from "./botNames";
 
 type IO = Server<ClientToServer, ServerToClient>;
@@ -60,6 +61,8 @@ export class Room {
   status: "waiting" | "playing" | "finished" = "waiting";
   game: Game | null = null;
   ready = new Set<string>();
+  /** 방금 끝난 판의 기록 저장 상태 (다음 판을 시작하면 지움) */
+  record: { status: "saving" | "failed" | "saved"; rewards: Record<string, Reward> } | null = null;
   private timers: NodeJS.Timeout[] = [];
   private turnEndsAt: number | null = null;
   private nextRoundAt: number | null = null;
@@ -76,6 +79,7 @@ export class Room {
     host: { id: string; nickname: string; emoji: string },
     settings: Partial<RoomSettings>,
     private onEmpty: (room: Room) => void,
+    private onFinish: (room: Room) => void = () => {},
   ) {
     this.hostId = host.id;
     this.settings = clampSettings(DEFAULT_ROOM_SETTINGS, settings);
@@ -253,6 +257,7 @@ export class Room {
     }
     this.status = "playing";
     this.ready.clear();
+    this.record = null;
     this.emit(this.game.startRound());
     return { ok: true };
   }
@@ -304,6 +309,7 @@ export class Room {
     for (const e of r.events) this.io.to(this.channel).emit("game:event", e);
     if (r.events.some((e: GameEvent) => e.type === "gameEnded")) {
       this.status = "finished";
+      this.onFinish(this);
       this.ensureHost();
     }
     this.step += 1;
@@ -414,8 +420,15 @@ export class Room {
     }));
     return {
       code: this.code, me, status: this.status, members, settings: this.settings,
-      game: this.gameView(me), serverNow: Date.now(),
+      game: this.gameView(me), record: this.recordView(me), serverNow: Date.now(),
     };
+  }
+
+  private recordView(me: string): RoomView["record"] {
+    const r = this.record;
+    if (!r || !hasRecords(me) || !this.game?.players.includes(me)) return null;
+    if (r.status !== "saved") return { status: r.status };
+    return r.rewards[me] ? { status: "saved", ...r.rewards[me] } : null;
   }
 
   private gameView(me: string): GameView | null {

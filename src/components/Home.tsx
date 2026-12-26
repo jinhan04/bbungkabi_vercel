@@ -3,22 +3,25 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useClient } from "@/lib/client";
 import clsx from "clsx";
-import { BookOpen, Check, MessageCircle, Plus, X } from "lucide-react";
+import { BookOpen, Check, ChevronRight, Coins, MessageCircle, Plus, Trophy, X } from "lucide-react";
 import { Avatar, Button, Panel } from "./ui";
 import { PlayingCard } from "./PlayingCard";
 import { RulesModal } from "./Rules";
 import { AdBanner } from "./AdBanner";
 import { startKakaoLogin } from "@/lib/kakao";
 import { cleanNickname } from "@shared/nickname";
-
-const EMOJIS = ["🐶", "🐱", "🦊", "🐰", "🐻", "🐼", "🐯", "🦁", "🐸", "🐷", "🐵", "🐧"];
+import { FREE_CHARACTERS } from "@shared/progress";
+import { ProfileModal, TierBadge } from "./Profile";
+import { RankingModal } from "./Ranking";
 
 export function Home() {
-  const { profile, saveProfile, logout, send, status, isKakao, notice, clearNotice } = useClient();
+  const { profile, saveProfile, logout, send, status, isKakao, notice, clearNotice, recordsOn, record } = useClient();
   const [nickname, setNickname] = useState("");
   const [emoji, setEmoji] = useState("🐶");
   const [code, setCode] = useState("");
   const [rules, setRules] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [rankingOpen, setRankingOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
   // 초대 링크(?code=XXXXX)로 들어오면 코드 채워두기
@@ -64,6 +67,8 @@ export function Home() {
   return (
     <main className="min-h-dvh bg-cream text-ink flex flex-col items-center px-4 pt-10 pb-safe">
       <RulesModal open={rules} onClose={() => setRules(false)} />
+      <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
+      <RankingModal open={rankingOpen} onClose={() => setRankingOpen(false)} />
 
       {/* 로고: 카드 두 장 */}
       <div className="text-center mb-6">
@@ -114,7 +119,7 @@ export function Home() {
             <fieldset>
               <legend className="text-sm font-black text-center w-full mb-2">캐릭터를 골라요</legend>
               <div className="grid grid-cols-6 gap-1.5">
-                {EMOJIS.map((e) => (
+                {FREE_CHARACTERS.map((e) => (
                   <button
                     type="button"
                     key={e}
@@ -163,6 +168,30 @@ export function Home() {
                 바꾸기
               </button>
             </div>
+            {recordsOn &&
+              (isKakao ? (
+                <button
+                  onClick={() => setProfileOpen(true)}
+                  className="w-full min-h-14 flex items-center gap-2 rounded-2xl bg-cream px-4 text-left font-black"
+                >
+                  {record ? (
+                    <>
+                      <TierBadge rating={record.rating} />
+                      <span className="tabular-nums">{record.rating}점</span>
+                      <span className="ml-auto inline-flex items-center gap-1 tabular-nums">
+                        <Coins size={18} className="text-gold-dark" aria-label="코인" /> {record.coins.toLocaleString()}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="flex-1">내 프로필</span>
+                  )}
+                  <ChevronRight size={18} className="text-ink/40 shrink-0" aria-hidden />
+                </button>
+              ) : (
+                <button onClick={startKakaoLogin} className="w-full min-h-14 rounded-2xl bg-cream px-4 py-2 text-sm font-bold text-ink/70">
+                  <span className="underline underline-offset-2">카카오로 로그인</span>하면 점수와 코인이 쌓여요
+                </button>
+              ))}
             <Button className="w-full text-lg" onClick={create} disabled={busy}>
               <Plus size={22} aria-hidden /> 방 만들기
             </Button>
@@ -181,9 +210,16 @@ export function Home() {
             </form>
           </div>
         )}
-        <button onClick={() => setRules(true)} className="w-full mt-4 min-h-11 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-felt">
-          <BookOpen size={16} aria-hidden /> 규칙 보기
-        </button>
+        <div className="mt-4 flex">
+          {profile && recordsOn && (
+            <button onClick={() => setRankingOpen(true)} className="flex-1 min-h-11 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-felt">
+              <Trophy size={16} aria-hidden /> 랭킹
+            </button>
+          )}
+          <button onClick={() => setRules(true)} className="flex-1 min-h-11 inline-flex items-center justify-center gap-1.5 text-sm font-bold text-felt">
+            <BookOpen size={16} aria-hidden /> 규칙 보기
+          </button>
+        </div>
       </Panel>
 
       <div className="mt-auto pt-10 w-full flex flex-col items-center gap-4">

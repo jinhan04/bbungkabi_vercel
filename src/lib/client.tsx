@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from "react";
 import { io, Socket } from "socket.io-client";
 import { MotionConfig } from "framer-motion";
-import type { ChatMessage, ClientToServer, GameEvent, RoomView, ServerToClient } from "@shared/protocol";
+import type { ChatMessage, ClientToServer, GameEvent, MyProfile, RoomView, ServerToClient } from "@shared/protocol";
 import { cleanNickname } from "@shared/nickname";
 import { playSound } from "./sound";
 
@@ -32,6 +32,11 @@ type ClientState = {
   logout: () => void;
   userId: string | null;
   view: RoomView | null;
+  /** 서버에 점수·코인 기록 기능이 켜져 있는지 */
+  recordsOn: boolean;
+  /** 내 점수·코인·전적 (게스트이거나 아직 못 받았으면 null) */
+  record: MyProfile | null;
+  setRecord: (p: MyProfile) => void;
   /** 서버 시계 - 내 시계 (ms) */
   clockOffset: number;
   chat: ChatMessage[];
@@ -67,6 +72,8 @@ export function ClientProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [soundOn, setSoundOnState] = useState(true);
   const [isKakao, setIsKakao] = useState(false);
+  const [recordsOn, setRecordsOn] = useState(false);
+  const [record, setRecord] = useState<MyProfile | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const roomCodeRef = useRef<string | null>(null); // 지금 들어가 있는 방
   const serverIdRef = useRef<string | null>(null);
@@ -99,9 +106,58 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     fetch(`${SERVER_URL}/health`).catch(() => {});
   }, []);
 
-  // 프로필이 있으면 서버에 연결
+  // 서버에 내 이름을 알림. 연결될 때, 그리고 연결된 채로 닉네임이나 캐릭터를 바꿨을 때 부름
+  const profileRef = useRef(profile);
+  const hello = useCallback((socket: Socket<ServerToClient, ClientToServer>) => {
+    const p = profileRef.current;
+    if (!p) return;
+    socket.emit("session:hello", { token: localStorage.getItem(LS.token) ?? undefined, nickname: p.nickname, emoji: p.emoji }, (r) => {
+      if (!r.ok) {
+        // 연결 화면에 갇히지 않게 닉네임 화면으로 돌려보냄
+        toast(r.error, "error");
+        setProfile(null);
+        setView(null);
+        setStatus("idle");
+        return;
+      }
+      localStorage.setItem(LS.token, r.token);
+      setUserId(r.userId);
+      setIsKakao(r.userId.startsWith("kakao:"));
+      setRecordsOn(!!r.records);
+      // 다른 계정에서 산 캐릭터처럼 쓸 수 없는 캐릭터면 서버가 정해 준 것으로 맞춤
+      if (r.emoji && r.emoji !== p.emoji && profileRef.current === p) {
+        const fixed = { ...p, emoji: r.emoji };
+        profileRef.current = fixed;
+        localStorage.setItem(LS.profile, JSON.stringify(fixed));
+        setProfile(fixed);
+      }
+      if (!r.roomCode) {
+        if (roomCodeRef.current) {
+          const restarted = serverIdRef.current !== null && serverIdRef.current !== r.serverId;
+          setNotice(
+            restarted
+              ? "서버가 다시 켜져서 하던 게임이 끝났어요. 방을 새로 만들어 주세요."
+              : "연결이 끊긴 동안 방에서 빠졌어요. 방을 새로 만들거나 코드로 다시 들어가 주세요.",
+          );
+        }
+        roomCodeRef.current = null;
+        setView(null);
+      }
+      serverIdRef.current = r.serverId;
+      setStatus("online");
+    });
+  }, [toast]);
+
   useEffect(() => {
-    if (!profile) return;
+    if (profileRef.current === profile) return;
+    profileRef.current = profile;
+    if (socketRef.current?.connected) hello(socketRef.current);
+  }, [profile, hello]);
+
+  // 프로필이 있으면 서버에 연결
+  const hasProfile = !!profile;
+  useEffect(() => {
+    if (!hasProfile) return;
     setStatus("connecting");
     // 무료 서버는 잠들어 있을 수 있어서, 3초 안에 연결이 안 되면 "깨우는 중" 안내
     const wakeTimer = setTimeout(() => setStatus((s) => (s === "connecting" ? "waking" : s)), 3000);
@@ -112,39 +168,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     });
     socketRef.current = socket;
 
-    socket.on("connect", () => {
-      socket.emit(
-        "session:hello",
-        { token: localStorage.getItem(LS.token) ?? undefined, nickname: profile.nickname, emoji: profile.emoji },
-        (r) => {
-          if (!r.ok) {
-            // 연결 화면에 갇히지 않게 닉네임 화면으로 돌려보냄
-            toast(r.error, "error");
-            setProfile(null);
-            setView(null);
-            setStatus("idle");
-            return;
-          }
-          localStorage.setItem(LS.token, r.token);
-          setUserId(r.userId);
-          setIsKakao(r.userId.startsWith("kakao:"));
-          if (!r.roomCode) {
-            if (roomCodeRef.current) {
-              const restarted = serverIdRef.current !== null && serverIdRef.current !== r.serverId;
-              setNotice(
-                restarted
-                  ? "서버가 다시 켜져서 하던 게임이 끝났어요. 방을 새로 만들어 주세요."
-                  : "연결이 끊긴 동안 방에서 빠졌어요. 방을 새로 만들거나 코드로 다시 들어가 주세요.",
-              );
-            }
-            roomCodeRef.current = null;
-            setView(null);
-          }
-          serverIdRef.current = r.serverId;
-          setStatus("online");
-        },
-      );
-    });
+    socket.on("connect", () => hello(socket));
     socket.on("disconnect", () => setStatus("connecting"));
     socket.on("room:state", (v) => {
       setClockOffset(v.serverNow - Date.now());
@@ -168,7 +192,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [profile, toast]);
+  }, [hasProfile, hello]);
 
   const send = useCallback(
     (event: keyof ClientToServer, payload: object = {}) =>
@@ -186,6 +210,19 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     [toast],
   );
 
+  // 접속했을 때와 판이 저장된 뒤에 내 점수·코인을 새로 받아옴
+  const saved = view?.record?.status === "saved";
+  useEffect(() => {
+    if (status !== "online" || !recordsOn || !isKakao) return;
+    let stale = false;
+    socketRef.current?.emit("profile:get", {}, (r) => {
+      if (r.ok && !stale) setRecord(r.profile);
+    });
+    return () => {
+      stale = true;
+    };
+  }, [status, recordsOn, isKakao, saved]);
+
   const saveProfile = useCallback((p: Profile) => {
     localStorage.setItem(LS.profile, JSON.stringify(p));
     setProfile(p);
@@ -195,6 +232,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     socketRef.current?.emit("room:leave", {}, () => {});
     localStorage.removeItem(LS.profile);
     setProfile(null);
+    setRecord(null);
     roomCodeRef.current = null;
     setView(null);
     setChat([]);
@@ -222,7 +260,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider
       value={{
-        status, isKakao, profile, saveProfile, logout, userId, view, clockOffset, chat, send,
+        status, isKakao, profile, saveProfile, logout, userId, recordsOn, record, setRecord, view, clockOffset, chat, send,
         onGameEvent, notice, clearNotice, toasts, toast, soundOn, setSoundOn,
       }}
     >

@@ -15,6 +15,9 @@ services:
         generateValue: true
       - key: ALLOWED_ORIGINS
         value: https://bbungkabi-vercel.vercel.app,https://bbungkabi-vercel-*.vercel.app,http://localhost:3000
+      # 점수·코인을 저장할 Neon 데이터베이스 주소 (비워 두면 기록 기능만 꺼짐)
+      - key: DATABASE_URL
+        sync: false
       - key: KAKAO_REST_API_KEY
         sync: false
       - key: KAKAO_CLIENT_SECRET

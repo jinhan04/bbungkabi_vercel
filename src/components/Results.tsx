@@ -6,7 +6,8 @@ import clsx from "clsx";
 import type { RoomView } from "@shared/protocol";
 import { useClient, useNames } from "@/lib/client";
 import { PlayingCard } from "./PlayingCard";
-import { RotateCcw, Trophy } from "lucide-react";
+import { Coins, RotateCcw, Trophy } from "lucide-react";
+import { RatingChange, TierBadge } from "./Profile";
 import { Avatar, Button } from "./ui";
 
 const REASON: Record<string, string> = {
@@ -170,6 +171,8 @@ export function FinalResult({ view }: { view: RoomView }) {
         })}
       </ol>
 
+      {view.record && <MyReward record={view.record} />}
+
       {/* 라운드별 점수 */}
       <div className="w-full max-w-md mt-6 overflow-x-auto rounded-2xl bg-white shadow-sm border border-ink/5">
         <table className="w-full text-sm text-center">
@@ -211,5 +214,34 @@ export function FinalResult({ view }: { view: RoomView }) {
         </Button>
       </div>
     </main>
+  );
+}
+
+/** 이번 판으로 바뀐 내 점수와 코인 */
+function MyReward({ record }: { record: NonNullable<RoomView["record"]> }) {
+  return (
+    <section aria-live="polite" className="w-full max-w-md mt-4 min-h-16 flex items-center justify-between gap-3 rounded-2xl bg-white border border-ink/5 shadow-sm px-4 py-3">
+      {record.status === "saving" && <p className="text-sm font-bold text-ink/60">점수와 코인을 저장하는 중...</p>}
+      {record.status === "failed" && <p className="text-sm font-bold text-rose-700">이번 판의 점수와 코인을 저장하지 못했어요.</p>}
+      {record.status === "saved" && (
+        <>
+          <div>
+            <p className="mb-1 text-xs font-bold text-ink/50">내 랭킹 점수</p>
+            <div className="flex items-center gap-2 font-black">
+              <TierBadge rating={record.rating} />
+              <span className="tabular-nums">{record.rating}점</span>
+              {record.rated && <RatingChange value={record.ratingChange} />}
+            </div>
+            {!record.rated && <p className="mt-1 text-xs text-ink/60">로그인한 사람 2명 이상, 3라운드 이상이면 바뀌어요.</p>}
+          </div>
+          <div className="text-right shrink-0">
+            <p className="inline-flex items-center gap-1 font-black tabular-nums">
+              <Coins size={18} className="text-gold-dark" aria-label="코인" /> +{record.coins}
+            </p>
+            {record.dailyMax && <p className="text-xs text-ink/60">오늘 최대치 도달</p>}
+          </div>
+        </>
+      )}
+    </section>
   );
 }

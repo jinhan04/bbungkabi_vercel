@@ -5,6 +5,9 @@ import { Server, Socket } from "socket.io";
 import { Room } from "./room";
 import { issueToken, verifyToken } from "./auth";
 import { kakaoLogin } from "./kakao";
+import { connectDb } from "./db";
+import { Records, hasRecords } from "./records";
+import { shopItem } from "../shared/progress";
 import { randomUUID } from "crypto";
 import type { ClientToServer, ServerToClient } from "../shared/protocol";
 import { cleanNickname } from "../shared/nickname";
@@ -15,6 +18,7 @@ import { cleanNickname } from "../shared/nickname";
  *   PORT            호스팅이 정해주는 포트 (Render 등). 없으면 4000
  *   ALLOWED_ORIGINS 접속을 허용할 화면 주소들 (쉼표로 구분)
  *   JWT_SECRET      로그인 토큰 서명용 비밀값. 없으면 서버 켤 때마다 새로 만듦 (재시작 시 게스트 재로그인)
+ *   DATABASE_URL    점수·코인을 저장할 데이터베이스 주소. 없으면 기록 기능만 꺼지고 게임은 그대로 됨
  */
 
 const PORT = Number(process.env.PORT) || 4000;
@@ -76,6 +80,8 @@ const io = new Server<ClientToServer, ServerToClient>(httpServer, {
   maxHttpBufferSize: 16 * 1024, // 큰 메시지 차단
 });
 
+let records: Records | null = null;
+
 /** 서버를 켤 때마다 바뀌는 값. 화면이 "서버가 다시 켜졌는지" 알 수 있게 알려줌 */
 const SERVER_ID = randomUUID();
 // 무료 서버가 버틸 수 있게 방 수를 제한
@@ -107,19 +113,46 @@ function cleanEmoji(s: unknown): string {
 
 type Reply = { ok: true; [k: string]: unknown } | { ok: false; error: string };
 
+/** 끝난 판을 저장. 데이터베이스가 잠깐 안 될 수 있어서 몇 번 다시 시도 */
+async function saveFinishedGame(room: Room) {
+  const game = room.game;
+  if (!records || !game || !game.players.some(hasRecords)) return;
+  const finished = {
+    gameId: randomUUID(),
+    rounds: game.settings.rounds,
+    players: game.standings().map((s) => {
+      const m = room.member(s.player);
+      return { id: s.player, nickname: m?.nickname ?? "?", emoji: m?.emoji ?? "🐶", rank: s.rank, present: !!m && m.sockets.size > 0 };
+    }),
+  };
+  const record: Room["record"] = { status: "saving", rewards: {} };
+  room.record = record;
+  for (let attempt = 1; attempt <= 3 && record.status === "saving"; attempt++) {
+    try {
+      record.rewards = await records.saveGame(finished);
+      record.status = "saved";
+    } catch (e) {
+      console.error(`[기록 저장 ${attempt}/3]`, e);
+      if (attempt === 3) record.status = "failed";
+      else await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+  if (room.record === record) room.sync(); // 그 사이 새 판을 시작했으면 화면에 보내지 않음
+}
+
 /** 모든 요청을 안전하게 처리하는 틀: 로그인 확인, 오류 처리, 응답 */
 function handle(
   socket: Socket<ClientToServer, ServerToClient>,
   event: keyof ClientToServer,
-  fn: (payload: Record<string, unknown>, session: Session) => Reply,
+  fn: (payload: Record<string, unknown>, session: Session) => Reply | Promise<Reply>,
 ) {
-  socket.on(event, ((payload: unknown, ack: unknown) => {
+  socket.on(event, (async (payload: unknown, ack: unknown) => {
     const reply = typeof ack === "function" ? (ack as (r: Reply) => void) : () => {};
     try {
       const session = socket.data as Session;
-      if (!session.userId) return reply({ ok: false, error: "먼저 닉네임을 정해 주세요." });
+      if (!session.userId || !session.nickname) return reply({ ok: false, error: "먼저 닉네임을 정해 주세요." });
       const p = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
-      reply(fn(p, session));
+      reply(await fn(p, session));
     } catch (e) {
       console.error(`[${event}]`, e);
       reply({ ok: false, error: "서버 오류가 났습니다. 다시 시도해 주세요." });
@@ -133,6 +166,30 @@ function inRoom(session: Session, fn: (room: Room) => Reply): Reply {
   return fn(room);
 }
 
+/** 기록 기능 요청의 공통 확인. 한 접속이 동시에 여러 번 데이터베이스를 부르지 못하게 막음 */
+async function withRecords(socket: Socket, fn: (r: Records) => Promise<Reply>): Promise<Reply> {
+  if (!records) return { ok: false, error: "아직 기록 기능이 준비되지 않았어요." };
+  if (socket.data.busy) return { ok: false, error: "잠시만 기다려 주세요." };
+  socket.data.busy = true;
+  try {
+    return await fn(records);
+  } finally {
+    socket.data.busy = false;
+  }
+}
+
+/** 사지 않은 유료 캐릭터면 기본 캐릭터로 바꿈 */
+async function allowedEmoji(userId: string, emoji: string): Promise<string> {
+  if (!shopItem(emoji)) return emoji;
+  if (!records || !hasRecords(userId)) return "🐶";
+  try {
+    return (await records.canUse(userId, emoji)) ? emoji : "🐶";
+  } catch (e) {
+    console.error("[캐릭터 확인]", e);
+    return emoji; // 데이터베이스가 잠깐 안 될 때 산 캐릭터를 빼앗지 않음
+  }
+}
+
 function leaveCurrent(userId: string) {
   const room = roomOf(userId);
   if (!room) return;
@@ -144,22 +201,26 @@ function leaveCurrent(userId: string) {
 io.on("connection", (socket) => {
   let createdAt: number[] = []; // 최근에 방을 만든 시각들
 
-  socket.on("session:hello", (payload, ack) => {
+  socket.on("session:hello", async (payload, ack) => {
     const reply = typeof ack === "function" ? ack : () => {};
     try {
       const nickname = cleanNickname(payload?.nickname);
       if (!nickname) return reply({ ok: false, error: "닉네임을 입력해 주세요." });
       // 접속 하나는 한 사람으로 고정 (도중에 다른 사람으로 바뀌면 예전 자리가 주인 없이 남음)
       const userId = (socket.data as Partial<Session>).userId ?? verifyToken(payload?.token) ?? `guest:${randomUUID()}`;
-      const session: Session = { userId, nickname, emoji: cleanEmoji(payload?.emoji) };
+      socket.data.userId = userId; // 아래에서 기다리는 동안 다시 인사해도 같은 사람
+      const emoji = await allowedEmoji(userId, cleanEmoji(payload?.emoji));
+      if (!socket.connected) return;
+      const session: Session = { userId, nickname, emoji };
       Object.assign(socket.data, session);
+      if (hasRecords(userId)) records?.rename({ id: userId, nickname, emoji }).catch((e) => console.error("[이름 저장]", e));
 
       // 게임 중에 끊겼던 사람이면 자기 방으로 자동 복귀
       const room = roomOf(userId);
       if (room?.member(userId)) room.join({ id: userId, nickname, emoji: session.emoji }, socket.id);
       else userRoom.delete(userId);
 
-      reply({ ok: true, token: issueToken(userId), userId, roomCode: room?.member(userId) ? room.code : null, serverId: SERVER_ID });
+      reply({ ok: true, token: issueToken(userId), userId, roomCode: room?.member(userId) ? room.code : null, serverId: SERVER_ID, emoji, records: !!records });
     } catch (e) {
       console.error("[session:hello]", e);
       reply({ ok: false, error: "서버 오류가 났습니다." });
@@ -178,7 +239,7 @@ io.on("connection", (socket) => {
       (p.settings as object) ?? {}, (r) => {
         rooms.delete(r.code);
         for (const [u, c] of userRoom) if (c === r.code) userRoom.delete(u);
-      });
+      }, (r) => void saveFinishedGame(r));
     rooms.set(code, room);
     userRoom.set(s.userId, code);
     room.join({ id: s.userId, nickname: s.nickname, emoji: s.emoji }, socket.id);
@@ -216,6 +277,16 @@ io.on("connection", (socket) => {
   handle(socket, "game:jokbo", (_p, s) => inRoom(s, (r) => r.act(s.userId, (g) => g.declareJokbo(s.userId))));
   handle(socket, "game:three", (_p, s) => inRoom(s, (r) => r.act(s.userId, (g) => g.declareThree(s.userId))));
   handle(socket, "game:ready", (_p, s) => inRoom(s, (r) => r.markReady(s.userId)));
+  const who = (s: Session) => ({ id: s.userId, nickname: s.nickname, emoji: s.emoji });
+  const kakaoOnly: Reply = { ok: false, error: "카카오로 로그인하면 쓸 수 있어요." };
+  handle(socket, "profile:get", (_p, s) =>
+    !hasRecords(s.userId) ? kakaoOnly : withRecords(socket, async (r) => ({ ok: true, profile: await r.profile(who(s)) })));
+  handle(socket, "profile:buy", (p, s) =>
+    !hasRecords(s.userId) ? kakaoOnly : withRecords(socket, async (r) => {
+      const bought = await r.buy(s.userId, String(p.emoji));
+      return bought.ok ? { ok: true, profile: await r.profile(who(s)) } : bought;
+    }));
+  handle(socket, "ranking:get", (_p, s) => withRecords(socket, async (r) => ({ ok: true, ranking: await r.ranking(s.userId) })));
   handle(socket, "chat:send", (p, s) => inRoom(s, (r) => r.chat(s.userId, String(p.text ?? ""))));
 
   socket.on("disconnect", () => {
@@ -228,6 +299,13 @@ io.on("connection", (socket) => {
   });
 });
 
-httpServer.listen(PORT, () => {
-  console.log(`뻥카비 게임 서버 실행 중: 포트 ${PORT}, 허용 주소 ${ORIGINS.join(", ")}`);
-});
+connectDb(process.env.DATABASE_URL)
+  .then((db) => {
+    records = db && new Records(db);
+  })
+  .catch((e) => console.error("[db] 연결 준비 실패, 기록 없이 시작합니다.", e))
+  .finally(() => {
+    httpServer.listen(PORT, () => {
+      console.log(`뻥카비 게임 서버 실행 중: 포트 ${PORT}, 기록 저장 ${records ? "켜짐" : "꺼짐"}, 허용 주소 ${ORIGINS.join(", ")}`);
+    });
+  });
